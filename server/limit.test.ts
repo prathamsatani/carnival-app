@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { overLimit, resetLimits, MAX_KEYS } from "./limit";
+import { overLimit, resetLimits, limitKeys, MAX_KEYS } from "./limit";
 
 test("blocks after max hits and resets after the window", () => {
   resetLimits();
@@ -27,4 +27,25 @@ test("a flood of new keys can't wipe a live lockout", () => {
   for (let i = 0; i < MAX_KEYS - 1; i++) overLimit(`old${i}`, 1, 1, true, t);
   for (let i = 0; i < 1000; i++) overLimit(`new${i}`, 1, 60_000, true, t + 10);
   assert.equal(overLimit("staff-login|admin", 10, 300_000, false, t), true, "lockout survived the flood");
+});
+
+test("a re-armed lockout moves to the back, so a flood evicts staler keys first", () => {
+  resetLimits();
+  const t = 9_000_000;
+  overLimit("staff-login|admin", 10, 300_000, true, t); // first seen long ago: front of the map
+  for (let i = 0; i < MAX_KEYS - 1; i++) overLimit(`live${i}`, 1, 3_600_000, true, t + 1);
+  // Its window ends and the attacker locks it again: it must now count as the newest key.
+  for (let i = 0; i < 10; i++) overLimit("staff-login|admin", 10, 300_000, true, t + 300_001);
+  for (let i = 0; i < 1000; i++) overLimit(`flood${i}`, 1, 3_600_000, true, t + 300_002);
+  assert.equal(overLimit("staff-login|admin", 10, 300_000, false, t + 300_002), true, "re-armed lockout survived");
+});
+
+test("a full map of live keys is evicted in a batch, not one key per insert", () => {
+  resetLimits();
+  for (let i = 0; i < MAX_KEYS; i++) overLimit(`live${i}`, 1, 3_600_000, true, 0);
+  overLimit("one-more", 1, 3_600_000, true, 1);
+  const after = limitKeys();
+  assert.ok(after <= MAX_KEYS * 0.9 + 1, `evicted down to 90% (${after})`);
+  for (let i = 0; i < 100; i++) overLimit(`next${i}`, 1, 3_600_000, true, 1);
+  assert.equal(limitKeys(), after + 100, "the next inserts need no eviction");
 });

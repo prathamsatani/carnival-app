@@ -111,6 +111,12 @@ function startingTokens(s: any, a: { source: string; registered_at: Date | null 
 const loginUrl = (req: Request, secret: string) =>
   `${process.env.PUBLIC_URL || `${req.protocol}://${req.get("host")}`}/l/${secret}`; // `||`: .env.example leaves it empty
 
+/** ws(s)://host of this app, for the CSP. The same origin the browser opens the socket on (see useLive). */
+function socketOrigin(req: Request) {
+  try { return new URL(process.env.PUBLIC_URL || `${req.protocol}://${req.get("host")}`).origin.replace(/^http/, "ws"); }
+  catch { return ""; } // a malformed Host header: 'self' alone still covers every modern browser
+}
+
 /** New login secret: the old link and every session it opened stop working. */
 async function issueLogin(c: Db, attendeeId: number) {
   const secret = token(16); // 128 bits
@@ -127,15 +133,17 @@ app.set("trust proxy", 1);
 // everything else, logins included, keeps the 100 KB default. A body parsed here is skipped by the next one.
 app.use(["/api/admin/map", "/api/admin/import/preview"], express.json({ limit: "8mb" }));
 app.use(express.json());
-app.use((_req, res, next) => {
+app.use((req, res, next) => {
   res.set({
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "same-origin",
     // Production only: Vite's dev server injects inline scripts. Styles allow inline for Radix's style attributes;
-    // blob: is the QR scanner's worker, data: the QR images.
+    // blob: is the QR scanner's worker, data: the QR images. The live-update socket is named outright in
+    // connect-src: older Safari doesn't count wss: as 'self'.
     ...(PROD && {
       "Content-Security-Policy": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; " +
+        `connect-src 'self' ${socketOrigin(req)}; ` +
         "worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
       "Strict-Transport-Security": "max-age=31536000",
     }),
