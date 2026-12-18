@@ -272,7 +272,7 @@ export function AdminGames() {
     <section className={cn(CARD)}>
       <div className="border-b border-sp-border px-5 py-4"><h2 className="text-xl font-semibold">Games</h2>
         <p className="text-[13px] font-medium text-sp-muted">Awards per manager show how each booth is running. Win rate counts results each manager recorded.</p></div>
-      <div className="grid gap-6 p-5 lg:grid-cols-[1fr_380px]">
+      <div className="grid gap-6 p-5 xl:grid-cols-[1fr_380px]">
         <div className="flex flex-col gap-4">
           {games.data?.length === 0 && <p className="text-sp-muted">No games yet.</p>}
           {games.data?.map((g) => {

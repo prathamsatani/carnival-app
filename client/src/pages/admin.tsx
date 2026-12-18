@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn, randomUUID } from "@/lib/utils";
-import { Link, useLocation, useSearch } from "wouter";
+import { Link, Redirect, useLocation, useRoute, useSearch } from "wouter";
 import { AlertTriangle } from "lucide-react";
 import { CARD, PAGE_SIZE as PAGE, Pager, pageOf, usePage } from "@/components/Section";
 import { useDebounced } from "./staff";
@@ -32,31 +32,61 @@ function AdminNav() {
   const [loc] = useLocation();
   return (
     <nav aria-label="Admin" className="mb-6 flex gap-1 overflow-x-auto border-b border-sp-border print:hidden">
-      {TABS.map(([href, label]) => (
-        <Link key={href} href={href} aria-current={loc === href ? "page" : undefined}
-          className={cn("inline-flex min-h-11 shrink-0 items-center border-b-2 px-3 text-sm font-medium",
-            loc === href ? "border-sp-accent text-sp-accent" : "border-transparent text-sp-text-secondary hover:text-sp-text")}>
-          {label}
-        </Link>
-      ))}
+      {TABS.map(([href, label]) => {
+        const on = href === "/admin" ? loc === href : loc === href || loc.startsWith(`${href}/`);
+        return (
+          <Link key={href} href={href} aria-current={on ? "page" : undefined}
+            className={cn("inline-flex min-h-11 shrink-0 items-center border-b-2 px-3 text-sm font-medium",
+              on ? "border-sp-accent text-sp-accent" : "border-transparent text-sp-text-secondary hover:text-sp-text")}>
+            {label}
+          </Link>
+        );
+      })}
     </nav>
   );
 }
 
+type Sections = readonly (readonly [slug: string, label: string, page: () => React.ReactNode])[];
+
+/**
+ * A tab with several sections: one section at a time, picked from a left sidebar (a row of chips on phones),
+ * each at its own URL (/admin/setup/games) so it can be linked and survives a reload.
+ */
+function SectionedTab({ base, label, sections }: { base: string; label: string; sections: Sections }) {
+  const [, params] = useRoute<{ section?: string }>(`${base}/:section?`);
+  const current = sections.find(([slug]) => slug === params?.section);
+  if (!current) return <Redirect to={`${base}/${sections[0][0]}`} replace />;
+  const [slug, , Page] = current;
+  return (
+    <>
+      <AdminNav />
+      <div className="flex flex-col gap-6 md:flex-row md:items-start">
+        <nav aria-label={`${label} sections`} className="flex gap-1 overflow-x-auto md:sticky md:top-6 md:w-52 md:shrink-0 md:flex-col print:hidden">
+          {sections.map(([s, l]) => (
+            <Link key={s} href={`${base}/${s}`} aria-current={s === slug ? "page" : undefined}
+              className={cn("inline-flex min-h-11 shrink-0 items-center rounded-md px-3 text-sm font-medium md:min-h-9",
+                s === slug ? "bg-sp-accent-subtle text-sp-accent" : "text-sp-text-secondary hover:bg-sp-subtle hover:text-sp-text")}>
+              {l}
+            </Link>
+          ))}
+        </nav>
+        <div className="min-w-0 flex-1"><Page /></div>
+      </div>
+    </>
+  );
+}
+
+const PEOPLE: Sections = [["attendees", "Attendees", Attendees], ["import", "Approved list import", ApprovedImport]];
+const SETUP: Sections = [
+  ["settings", "Event settings", SettingsForm], ["staff", "Staff accounts", StaffAccounts],
+  ["games", "Games", AdminGames], ["places", "Guide and map", AdminPlaces],
+];
+
 export const AdminDashboardPage = () => <><AdminNav /><Dashboard /></>;
-export const AdminPeoplePage = () => <><AdminNav /><div className="flex flex-col gap-6"><div className="print:hidden"><ApprovedImport /></div><Attendees /></div></>;
+export const AdminPeoplePage = () => <SectionedTab base="/admin/people" label="People" sections={PEOPLE} />;
 export const AdminLedgerPage = () => <><AdminNav /><Ledger /></>;
 export const AdminBroadcastsPage = () => <><AdminNav /><AdminBroadcasts /></>;
-export const AdminSetupPage = () => (
-  <>
-    <AdminNav />
-    <div className="flex flex-col gap-6">
-      <div className="grid items-start gap-6 lg:grid-cols-2"><SettingsForm /><StaffAccounts /></div>
-      <AdminGames />
-      <AdminPlaces />
-    </div>
-  </>
-);
+export const AdminSetupPage = () => <SectionedTab base="/admin/setup" label="Setup" sections={SETUP} />;
 
 // ---------- settings + sync ----------
 
@@ -411,7 +441,7 @@ function Dashboard() {
     <div className="flex flex-col gap-2">
       <p className="text-sm text-sp-muted">Updates every 10 seconds · last {new Date(d.at).toLocaleTimeString()}</p>
       <div className="grid items-start gap-6 md:grid-cols-2 xl:grid-cols-3">
-        <Section title="People" action={more("/admin/people", "Attendees")}>
+        <Section title="People" action={more("/admin/people/attendees", "Attendees")}>
           <p className="font-[family-name:var(--font-display)] text-4xl font-semibold tabular-nums">{p.checked_in}
             <span className="text-lg font-normal text-sp-muted"> checked in</span></p>
           <dl className="mt-3 text-sm">
@@ -446,7 +476,7 @@ function Dashboard() {
           </dl>
           <p className="mt-2 text-sm text-sp-muted">Sold out: {k.soldOut.length ? k.soldOut.join(", ") : "nothing"}</p>
         </Section>
-        <Section title="Games" action={more("/admin/setup", "Game setup")} className="md:col-span-2" bodyClass="p-0">
+        <Section title="Games" action={more("/admin/setup/games", "Game setup")} className="md:col-span-2" bodyClass="p-0">
           <table className="w-full text-sm">
             <thead className="text-left text-sp-muted"><tr>
               <th className="px-5 py-2 font-medium">Game</th><th className="px-2 py-2 text-right font-medium">Plays, 15 min</th>
