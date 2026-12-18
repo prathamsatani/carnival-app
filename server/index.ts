@@ -8,10 +8,12 @@ import { pool, migrate, tx, notify, moveTokens, Fault, type Db } from "./db";
 import { classify, readSheet, MAX_BYTES } from "./import";
 import { playerToken, verifyPlayerToken, newPlayerCode, normalisePlayerCode, isPlayerCode, REFRESH_MS } from "./player";
 import { mobileKey } from "../shared/phone";
+import { overLimit } from "./limit";
 
 const PROD = process.env.NODE_ENV === "production";
 const PORT = Number(process.env.PORT ?? 5000);
 const COOKIE = "party.sid";
+const SESSION_DAYS = 7; // the cookie's Max-Age, and enforced on the server too, so a copied token stops working
 
 // ---------- small helpers ----------
 
@@ -27,6 +29,8 @@ function checkPassword(pw: string, stored: string) {
   const got = scryptSync(pw, salt, 32);
   return got.length === Buffer.from(hash, "hex").length && timingSafeEqual(got, Buffer.from(hash, "hex"));
 }
+
+const DUMMY_HASH = hashPassword(token(16));
 
 function need(ok: unknown, msg: string, status = 400): asserts ok {
   if (!ok) throw new Fault(status, msg);
@@ -45,7 +49,7 @@ async function startSession(res: Response, who: { attendeeId?: number; staffId?:
   await pool.query("INSERT INTO sessions (token_hash, attendee_id, staff_id) VALUES ($1,$2,$3)",
     [sha256(t), who.attendeeId ?? null, who.staffId ?? null]);
   res.setHeader("Set-Cookie",
-    `${COOKIE}=${t}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${7 * 86400}${PROD ? "; Secure" : ""}`);
+    `${COOKIE}=${t}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}${PROD ? "; Secure" : ""}`);
 }
 
 type Who = { attendee?: { id: number; name: string }; staff?: { id: number; name: string; roles: string[] } };
@@ -57,7 +61,7 @@ async function loadWho(cookieToken: string | null): Promise<Who> {
        FROM sessions s
        LEFT JOIN attendees a ON a.id = s.attendee_id AND a.active
        LEFT JOIN staff st ON st.id = s.staff_id AND st.active
-      WHERE s.token_hash = $1`, [sha256(cookieToken)]);
+      WHERE s.token_hash = $1 AND s.created_at > now() - make_interval(days => $2)`, [sha256(cookieToken), SESSION_DAYS]);
   const r = rows[0];
   if (!r) return {};
   if (r.a_id) return { attendee: { id: r.a_id, name: r.a_name } };
@@ -75,23 +79,15 @@ function staff(req: Request, ...roles: string[]) {
   return s;
 }
 
-// ponytail: in-memory per task, so 2 tasks double the real limit (spec section 11 accepts this).
-const hits = new Map<string, { n: number; reset: number }>();
-/** Counts a hit on key (unless count is false); true once the window holds more than max. */
-function overLimit(key: string, max: number, windowMs: number, count = true) {
-  if (hits.size > 50_000) hits.clear();
-  const now = Date.now();
-  let h = hits.get(key);
-  if (!h || h.reset < now) hits.set(key, (h = { n: 0, reset: now + windowMs }));
-  if (count) h.n++;
-  return count ? h.n > max : h.n >= max; // peek: blocked once max failures are used up
-}
 const TOO_MANY = "Too many tries. Please wait a minute.";
-/** Per person, not per IP: every phone on the venue Wi-Fi shares one address. */
+/**
+ * Per person, not per IP: every phone on the venue Wi-Fi shares one address. Keyed by the route pattern, not the
+ * URL, so /games/1/scan and /games/2/scan share a counter. Anonymous callers aren't counted: the handler refuses them.
+ */
 function rateLimit(max: number, windowMs: number) {
   return (req: Request, _res: Response, next: NextFunction) => {
-    const who = req.who.attendee ? `a${req.who.attendee.id}` : req.who.staff ? `s${req.who.staff.id}` : `ip${req.ip}`;
-    next(overLimit(`${req.path}|${who}`, max, windowMs) ? new Fault(429, TOO_MANY) : undefined);
+    const who = req.who.attendee ? `a${req.who.attendee.id}` : req.who.staff ? `s${req.who.staff.id}` : null;
+    next(who && overLimit(`${req.route.path}|${who}`, max, windowMs) ? new Fault(429, TOO_MANY) : undefined);
   };
 }
 
@@ -113,7 +109,7 @@ function startingTokens(s: any, a: { source: string; registered_at: Date | null 
 }
 
 const loginUrl = (req: Request, secret: string) =>
-  `${process.env.PUBLIC_URL ?? `${req.protocol}://${req.get("host")}`}/l/${secret}`;
+  `${process.env.PUBLIC_URL || `${req.protocol}://${req.get("host")}`}/l/${secret}`; // `||`: .env.example leaves it empty
 
 /** New login secret: the old link and every session it opened stop working. */
 async function issueLogin(c: Db, attendeeId: number) {
@@ -127,7 +123,25 @@ async function issueLogin(c: Db, attendeeId: number) {
 
 const app = express();
 app.set("trust proxy", 1);
-app.use(express.json({ limit: "8mb" })); // the venue map is up to 5 MB, sent as base64
+// Only the two uploads take big bodies (the map is up to 5 MB, the import 2 MB, both sent as base64);
+// everything else, logins included, keeps the 100 KB default. A body parsed here is skipped by the next one.
+app.use(["/api/admin/map", "/api/admin/import/preview"], express.json({ limit: "8mb" }));
+app.use(express.json());
+app.use((_req, res, next) => {
+  res.set({
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "same-origin",
+    // Production only: Vite's dev server injects inline scripts. Styles allow inline for Radix's style attributes;
+    // blob: is the QR scanner's worker, data: the QR images.
+    ...(PROD && {
+      "Content-Security-Policy": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; " +
+        "worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+      "Strict-Transport-Security": "max-age=31536000",
+    }),
+  });
+  next();
+});
 app.use("/api", async (req, _res, next) => {
   // CSRF: the cookie is SameSite=Lax, and a cross-site form can't send application/json without a preflight.
   if (req.method !== "GET" && !req.is("application/json")) return next(new Fault(415, "JSON only"));
@@ -154,7 +168,8 @@ app.post("/api/staff/login", wrap(async (req, res) => {
   const keys = [`staff-login|${req.ip}`, `staff-login|${username.trim().toLowerCase()}`];
   need(!keys.some((k) => overLimit(k, 10, 5 * 60_000, false)), TOO_MANY, 429);
   const { rows } = await pool.query("SELECT id, password_hash FROM staff WHERE username = $1 AND active", [username.trim()]);
-  const ok = rows[0] && checkPassword(password, rows[0].password_hash);
+  // Hash even for an unknown username, so the reply time doesn't say which usernames exist.
+  const ok = checkPassword(password, rows[0]?.password_hash ?? DUMMY_HASH) && !!rows[0];
   if (!ok) keys.forEach((k) => overLimit(k, 10, 5 * 60_000));
   need(ok, "Wrong username or password", 401);
   await startSession(res, { staffId: rows[0].id });
@@ -464,6 +479,31 @@ app.post("/api/admin/staff", wrap(async (req) => {
     if (e.code === "23514") throw new Fault(400, "Unknown role");
     throw e;
   }
+}));
+
+/** Deactivate (or reactivate) a staff account. Deactivating logs them out everywhere. */
+app.post("/api/admin/staff/:id/active", wrap(async (req) => {
+  const s0 = staff(req, "admin");
+  const id = Number(req.params.id);
+  const active = req.body.active;
+  need(typeof active === "boolean", "Invalid request");
+  need(active || id !== s0.id, "You can't deactivate your own account", 409);
+  await tx(async (c) => {
+    need((await c.query("UPDATE staff SET active = $2 WHERE id = $1", [id, active])).rowCount, "Not found", 404);
+    if (!active) await c.query("DELETE FROM sessions WHERE staff_id = $1", [id]);
+  });
+}));
+
+/** Set a new password, for a forgotten or leaked one. Logs them out everywhere. */
+app.post("/api/admin/staff/:id/password", wrap(async (req) => {
+  staff(req, "admin");
+  const id = Number(req.params.id);
+  const { password } = req.body;
+  need(isStr(password, 200) && password.length >= 8, "Password needs at least 8 characters");
+  await tx(async (c) => {
+    need((await c.query("UPDATE staff SET password_hash = $2 WHERE id = $1", [id, hashPassword(password)])).rowCount, "Not found", 404);
+    await c.query("DELETE FROM sessions WHERE staff_id = $1", [id]);
+  });
 }));
 
 app.post("/api/admin/attendees/:id/:action", wrap(async (req) => {
@@ -1069,11 +1109,14 @@ async function listen() {
 async function bootstrapAdmin() {
   const { rows } = await pool.query("SELECT count(*)::int AS n FROM staff");
   if (rows[0].n > 0) return;
-  const username = process.env.ADMIN_USERNAME ?? "admin";
-  const password = process.env.ADMIN_PASSWORD ?? token(12);
+  // `||`, not `??`: .env.example leaves these empty, which must mean "use the default", not an unusable "".
+  const username = process.env.ADMIN_USERNAME?.trim() || "admin";
+  const given = process.env.ADMIN_PASSWORD?.trim() ? process.env.ADMIN_PASSWORD : "";
+  if (given && given.length < 8) throw new Error("ADMIN_PASSWORD needs at least 8 characters");
+  const password = given || token(12);
   await pool.query("INSERT INTO staff (username, name, password_hash, roles) VALUES ($1,'Admin',$2,'{admin}')",
     [username, hashPassword(password)]);
-  console.log(`Created staff account "${username}"${process.env.ADMIN_PASSWORD ? "" : ` with password: ${password}`}`);
+  console.log(`Created staff account "${username}"${given ? "" : ` with password: ${password}`}`);
 }
 
 await migrate();
@@ -1100,3 +1143,6 @@ process.on("SIGTERM", () => {
 });
 syncSparsh();
 setInterval(syncSparsh, 5 * 60_000).unref();
+// Expired sessions are already refused; this only keeps their token hashes from piling up.
+setInterval(() => pool.query("DELETE FROM sessions WHERE created_at < now() - make_interval(days => $1)", [SESSION_DAYS])
+  .catch((e) => console.error("Session cleanup failed", e)), 60 * 60_000).unref();

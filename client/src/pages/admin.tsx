@@ -10,6 +10,7 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn, randomUUID } from "@/lib/utils";
 import { Link, useLocation, useSearch } from "wouter";
 import { AlertTriangle } from "lucide-react";
@@ -108,8 +109,62 @@ function SettingsForm() {
 
 // ---------- staff ----------
 
+type StaffAccount = { id: number; username: string; name: string; roles: string[]; active: boolean };
+
+function StaffRow({ s, self, onChange }: { s: StaffAccount; self: boolean; onChange: () => void }) {
+  const [pw, setPw] = useState<string | null>(null);
+  const setActive = useAction((active: boolean) => api("POST", `/api/admin/staff/${s.id}/active`, { active }), {
+    success: s.active ? `${s.name} deactivated` : `${s.name} reactivated`, onDone: onChange,
+  });
+  const reset = useAction(() => api("POST", `/api/admin/staff/${s.id}/password`, { password: pw }), {
+    success: `New password set for ${s.name}`, onDone: () => setPw(null),
+  });
+  return (
+    <li className={cn("flex items-center justify-between gap-3 py-2", !s.active && "text-sp-muted")}>
+      <div className="min-w-0">
+        <p className="font-medium">{s.name} <span className="font-normal text-sp-muted">({s.username})</span></p>
+        <p className="text-sp-muted">{s.roles.map((r) => ROLES.find((x) => x[0] === r)?.[1]).join(", ")}{!s.active && " · Deactivated"}</p>
+      </div>
+      <span className="flex shrink-0 items-center gap-1">
+        <Button size="sm" variant="ghost" className="min-h-11 md:min-h-8" onClick={() => setPw("")}>New password</Button>
+        {!s.active ? (
+          <Button size="sm" variant="outline" className="min-h-11 md:min-h-8" disabled={setActive.isPending} onClick={() => setActive.mutate(true)}>Reactivate</Button>
+        ) : !self && (
+          <AlertDialog>
+            <AlertDialogTrigger asChild><Button size="sm" variant="ghost" className="min-h-11 md:min-h-8">Deactivate</Button></AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Deactivate {s.name}?</AlertDialogTitle>
+                <AlertDialogDescription>Every device logged in as {s.username} is logged out and they can't log in again until an admin reactivates them.</AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Keep active</AlertDialogCancel>
+                <AlertDialogAction onClick={() => setActive.mutate(false)}>Deactivate</AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        )}
+      </span>
+      <Dialog open={pw !== null} onOpenChange={(o) => !o && setPw(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>New password for {s.name}</DialogTitle>
+            <DialogDescription>Every device logged in as {s.username} is logged out. Give them the new password in person.</DialogDescription>
+          </DialogHeader>
+          <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); reset.mutate(); }}>
+            <div className="flex flex-col gap-2"><Label htmlFor={`pw${s.id}`}>Password (8+ characters)</Label>
+              <Input id={`pw${s.id}`} type="password" autoComplete="new-password" required minLength={8} value={pw ?? ""} onChange={(e) => setPw(e.target.value)} /></div>
+            <Button type="submit" disabled={reset.isPending}>{reset.isPending ? "Saving…" : "Set password"}</Button>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </li>
+  );
+}
+
 function StaffAccounts() {
-  const list = useQuery<{ id: number; username: string; name: string; roles: string[] }[]>({ queryKey: ["/api/admin/staff"] });
+  const list = useQuery<StaffAccount[]>({ queryKey: ["/api/admin/staff"] });
+  const me = useQuery<{ staff?: { id: number } }>({ queryKey: ["/api/session"] });
   const [f, setF] = useState({ username: "", name: "", password: "", roles: [] as string[] });
   const add = useAction(() => api("POST", "/api/admin/staff", f), {
     success: "Staff account created", onDone: () => { setF({ username: "", name: "", password: "", roles: [] }); list.refetch(); },
@@ -118,10 +173,7 @@ function StaffAccounts() {
   return (
     <Section title="Staff accounts">
       <ul className="mb-5 divide-y divide-sp-border text-sm">
-        {list.data?.map((s) => (
-          <li key={s.id} className="flex justify-between gap-3 py-2"><span className="font-medium">{s.name} <span className="text-sp-muted">({s.username})</span></span>
-            <span className="text-sp-muted">{s.roles.map((r) => ROLES.find((x) => x[0] === r)?.[1]).join(", ")}</span></li>
-        ))}
+        {list.data?.map((s) => <StaffRow key={s.id} s={s} self={s.id === me.data?.staff?.id} onChange={() => list.refetch()} />)}
       </ul>
       <form className="flex flex-col gap-3" onSubmit={submit}>
         <div className="grid grid-cols-2 gap-3">

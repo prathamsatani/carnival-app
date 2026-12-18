@@ -1,6 +1,7 @@
 // End-to-end checks for admin adjustments, ledger, dashboard, broadcasts, guide/map and login limits.
 // Creates test data (a walk-in, a desk account, places, broadcasts): dev database only.
 //   npm run dev, then: BASE_URL=http://localhost:5000 npm run e2e
+import pg from "pg";
 const BASE = process.env.BASE_URL ?? "http://localhost:5000";
 let fails = 0;
 const ok = (cond: unknown, msg: string) => { console.log(`${cond ? "PASS" : "FAIL"} ${msg}`); if (!cond) fails++; };
@@ -21,6 +22,7 @@ ok((await new C().call("GET", "/api/health")).data.ok === true, "health");
 const w = await admin.call("POST", "/api/desk/walkin", { name: "E2E Person", mobile: `+1617${Math.floor(1e6 + Math.random() * 8e6)}`, approve: true });
 const id = w.data.id;
 const ci = await admin.call("POST", `/api/desk/checkin/${id}`);
+ok(/^https?:\/\/[^/]+\/l\//.test(ci.data.url), "login link is a full URL a phone camera can open");
 const guest = new C(); await guest.call("POST", "/api/login", { secret: ci.data.url.split("/l/")[1] });
 const bal0 = (await guest.call("GET", "/api/me")).data.balance;
 const key = `k${Date.now()}`;
@@ -107,6 +109,71 @@ ok(!(await guest.call("GET", "/api/guide")).data.places.some((p: any) => p.id ==
 const bad = new C(); bad.ip = "203.0.113.9"; let last = 0;
 for (let i = 0; i < 11; i++) last = (await bad.call("POST", "/api/staff/login", { username: deskName, password: "wrong" })).status;
 ok(last === 429, `staff login locked after repeated failures (${last})`);
+
+// --- security fixes ---
+const anon = new C();
+for (let i = 0; i < 70; i++) r = await anon.call("POST", "/api/games/900000/scan", { key: "x", code: "x" });
+ok(r.status === 401, `anonymous scans are refused, not counted against the limit (${r.status})`);
+ok((await bad.call("POST", "/api/staff/login", { username: deskName, password: "wrong" })).status === 429, "lockout survives anonymous scans");
+
+// Reply time doesn't reveal whether a username exists (the password hash runs either way).
+const timerName = `timer${Date.now() % 100000}`;
+await admin.call("POST", "/api/admin/staff", { username: timerName, name: "E2E Timer", password: "timer-pass-1", roles: ["desk"] });
+const timeLogin = async (username: string, i: number) => {
+  const c = new C(); c.ip = `198.51.100.${i}`;
+  const t = performance.now(); await c.call("POST", "/api/staff/login", { username, password: "wrong-password" });
+  return performance.now() - t;
+};
+let known = 0, unknown = 0;
+for (let i = 0; i < 5; i++) { known += await timeLogin(timerName, 10 + i); unknown += await timeLogin(`nobody${Date.now()}${i}`, 20 + i); }
+ok(unknown > known * 0.5, `unknown username takes as long as a known one (${(unknown / 5).toFixed(1)} vs ${(known / 5).toFixed(1)} ms)`);
+
+// Staff deactivation and password reset log that person out everywhere.
+const victimName = `victim${Date.now() % 100000}`;
+await admin.call("POST", "/api/admin/staff", { username: victimName, name: "E2E Victim", password: "victim-pass-1", roles: ["kitchen"] });
+const victimId = (await admin.call("GET", "/api/admin/staff")).data.find((s: any) => s.username === victimName).id;
+const adminId = (await admin.call("GET", "/api/session")).data.staff.id;
+const v1 = new C(); await v1.call("POST", "/api/staff/login", { username: victimName, password: "victim-pass-1" });
+ok((await v1.call("GET", "/api/kitchen/orders")).status === 200, "victim staff logged in");
+ok((await v1.call("POST", `/api/admin/staff/${victimId}/active`, { active: false })).status === 403, "non-admin cannot deactivate staff");
+ok((await admin.call("POST", `/api/admin/staff/${adminId}/active`, { active: false })).status === 409, "admin cannot deactivate themselves");
+ok((await admin.call("POST", `/api/admin/staff/${victimId}/active`, { active: "no" })).status === 400, "deactivate needs a boolean");
+ok((await admin.call("POST", `/api/admin/staff/999999/active`, { active: false })).status === 404, "deactivate unknown staff is 404");
+ok((await admin.call("POST", `/api/admin/staff/${victimId}/active`, { active: false })).status === 200, "admin deactivates staff");
+ok((await v1.call("GET", "/api/kitchen/orders")).status === 401, "deactivated staff's session is gone");
+const v2 = new C(); v2.ip = "198.51.100.50";
+ok((await v2.call("POST", "/api/staff/login", { username: victimName, password: "victim-pass-1" })).status === 401, "deactivated staff cannot log in");
+ok((await admin.call("POST", `/api/admin/staff/${victimId}/active`, { active: true })).status === 200, "admin reactivates staff");
+ok((await v2.call("POST", "/api/staff/login", { username: victimName, password: "victim-pass-1" })).status === 200, "reactivated staff can log in");
+ok((await admin.call("POST", `/api/admin/staff/${victimId}/password`, { password: "short" })).status === 400, "new password needs 8 characters");
+ok((await v2.call("POST", `/api/admin/staff/${victimId}/password`, { password: "hijacked-pass" })).status === 403, "non-admin cannot reset passwords");
+ok((await admin.call("POST", `/api/admin/staff/${victimId}/password`, { password: "victim-pass-2" })).status === 200, "admin resets password");
+ok((await v2.call("GET", "/api/kitchen/orders")).status === 401, "password reset ends existing sessions");
+const v3 = new C(); v3.ip = "198.51.100.51";
+ok((await v3.call("POST", "/api/staff/login", { username: victimName, password: "victim-pass-1" })).status === 401, "old password refused");
+ok((await v3.call("POST", "/api/staff/login", { username: victimName, password: "victim-pass-2" })).status === 200, "new password works");
+
+// Sessions expire on the server, not just in the browser.
+{
+  const db = new pg.Client({ connectionString: process.env.DATABASE_URL }); await db.connect();
+  const token = v3.cookie.split("=")[1];
+  await db.query("UPDATE sessions SET created_at = now() - interval '8 days' WHERE token_hash = encode(sha256($1::bytea), 'hex')", [token]);
+  ok((await v3.call("GET", "/api/kitchen/orders")).status === 401, "an 8-day-old session is refused");
+  await db.query("UPDATE staff SET active = false WHERE id = $1", [victimId]); // tidy up the test account
+  await db.end();
+}
+
+// Only the two uploads take big bodies.
+r = await anon.call("POST", "/api/login", { secret: "x".repeat(200_000) });
+ok(r.status === 413, `a 200 KB login body is refused (${r.status})`);
+// The valid 1 px PNG from above, padded after its end chunk: still a displayable image, now 1 MB.
+r = await admin.call("POST", "/api/admin/map", { data: Buffer.concat([png, Buffer.alloc(1_000_000)]).toString("base64") });
+ok(r.status === 200, `a 1 MB map upload still works (${r.status} ${r.data?.error ?? ""})`);
+
+// Security headers.
+const h = await fetch(BASE + "/api/health");
+ok(h.headers.get("x-content-type-options") === "nosniff" && h.headers.get("x-frame-options") === "DENY", "nosniff and frame headers set");
+
 console.log(fails ? `\n${fails} FAILED` : "\nALL PASSED");
 process.exit(fails ? 1 : 0);
 export {};
