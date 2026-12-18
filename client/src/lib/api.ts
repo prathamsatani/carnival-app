@@ -55,13 +55,18 @@ export function useLive(who: string | null) {
       s.onmessage = (e) => {
         for (const key of JSON.parse(e.data) as string[]) queryClient.invalidateQueries({ queryKey: [key] });
       };
-      // Only the current socket reconnects: one replaced on wake closes quietly.
-      s.onclose = () => { if (!stopped && s === ws) timer = setTimeout(open, (retry = Math.min(retry * 2, 15_000))); };
+      // Only the current socket reconnects: one replaced on wake closes quietly. Any later socket catches up,
+      // even when this one never opened.
+      s.onclose = () => {
+        first = false;
+        if (!stopped && s === ws) timer = setTimeout(open, (retry = Math.min(retry * 2, 15_000)));
+      };
     };
     // A phone that slept or a laptop that changed networks can keep a dead socket that still reads as open, and
     // pushes sent meanwhile are lost. On wake start a fresh socket; its onopen refetches what's on screen.
     const wake = () => {
       if (document.visibilityState !== "visible") return;
+      first = false;
       const old = ws;
       open();
       old.close();
