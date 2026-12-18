@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { api, useAction, orderNo } from "@/lib/api";
+import { api, useAction, orderNo, tokens } from "@/lib/api";
 import { CARD, Section } from "@/components/Section";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,7 +11,7 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { cn } from "@/lib/utils";
+import { cn, showForm } from "@/lib/utils";
 
 type KOrder = {
   id: number; number: number; status: "received" | "preparing" | "ready"; total: number; name: string;
@@ -170,8 +170,23 @@ export function KitchenMenu() {
 
   return (
     <div className="grid items-start gap-6 lg:grid-cols-[1fr_380px]">
-      <Section title="Menu" bodyClass="p-0">
-        <table className="w-full text-sm">
+      <Section title="Menu" bodyClass="p-0" className="min-w-0">
+        <ul className="divide-y divide-sp-border md:hidden">
+          {menu.data?.items.map((i) => (
+            <li key={i.id} className={cn("flex items-center gap-3 px-5 py-3 text-sm", !i.active && "text-sp-muted")}>
+              <div className="min-w-0 flex-1">
+                <p className="break-words font-medium">{i.name}{!i.active && " (hidden)"}</p>
+                <p className="text-sp-muted">{i.category}{i.tags.length ? ` · ${i.tags.join(", ")}` : ""}</p>
+                <p className="tabular-nums">{tokens(i.price)} · {i.stock === null ? "No stock limit" : i.stock === 0 ? "None left" : `${i.stock} left`}</p>
+              </div>
+              <label className="flex min-h-11 shrink-0 flex-col items-center justify-center text-xs text-sp-muted">Sold out
+                <Switch aria-label={`${i.name} sold out`} checked={i.sold_out} onCheckedChange={(v) => soldOut.mutate({ id: i.id, soldOut: v })} />
+              </label>
+              <Button variant="outline" size="sm" className="shrink-0" onClick={() => { edit(i); showForm("menu-form"); }}>Edit</Button>
+            </li>
+          ))}
+        </ul>
+        <table className="hidden w-full text-sm md:table">
           <thead className="text-left text-sp-muted">
             <tr><th className="px-5 py-2 font-medium">Item</th><th className="px-2 py-2 font-medium">Price</th>
               <th className="px-2 py-2 font-medium">Stock</th><th className="px-2 py-2 font-medium">Sold out</th><th className="px-5 py-2" /></tr>
@@ -185,14 +200,14 @@ export function KitchenMenu() {
                 <td className="px-2 py-3 tabular-nums">{i.stock ?? "No limit"}{i.stock === 0 && " (sold out)"}</td>
                 <td className="px-2 py-3"><Switch aria-label={`${i.name} sold out`} checked={i.sold_out}
                   onCheckedChange={(v) => soldOut.mutate({ id: i.id, soldOut: v })} /></td>
-                <td className="px-5 py-3 text-right"><Button variant="outline" size="sm" onClick={() => edit(i)}>Edit</Button></td>
+                <td className="px-5 py-3 text-right"><Button variant="outline" size="sm" onClick={() => { edit(i); showForm("menu-form"); }}>Edit</Button></td>
               </tr>
             ))}
           </tbody>
         </table>
       </Section>
       <Section title={f.id ? "Edit item" : "Add item"}>
-        <form className="flex flex-col gap-4" onSubmit={submit}>
+        <form id="menu-form" className="flex scroll-mt-4 flex-col gap-4" onSubmit={submit}>
           <div className="flex flex-col gap-1.5"><Label htmlFor="mn">Name</Label><Input id="mn" required {...field("name")} /></div>
           <div className="flex flex-col gap-1.5"><Label htmlFor="mc">Category</Label><Input id="mc" required placeholder="Snacks" {...field("category")} /></div>
           <div className="flex flex-col gap-1.5"><Label htmlFor="mt">Tags</Label><Input id="mt" placeholder="Vegetarian, Contains nuts" {...field("tags")} /></div>
@@ -202,7 +217,7 @@ export function KitchenMenu() {
           </div>
           <label className="flex min-h-11 items-center justify-between text-sm font-medium">Show on menu
             <Switch checked={f.active} onCheckedChange={(v) => setF({ ...f, active: v })} /></label>
-          <div className="flex gap-2">
+          <div className="flex gap-2 max-md:sticky max-md:bottom-[calc(3.5rem+env(safe-area-inset-bottom))] max-md:z-10 max-md:-mx-5 max-md:border-t max-md:border-sp-border max-md:bg-white max-md:px-5 max-md:py-3">
             {f.id > 0 && <Button type="button" variant="outline" onClick={() => setF(EMPTY)}>Cancel</Button>}
             <Button type="submit" className="flex-1" disabled={save.isPending}>{save.isPending ? "Saving…" : f.id ? "Save item" : "Add item"}</Button>
           </div>
