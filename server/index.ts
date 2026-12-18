@@ -824,20 +824,36 @@ app.post("/api/admin/adjustments", wrap(async (req) => {
   });
 }));
 
+const LEDGER_TYPES = ["ticket_grant", "early_bird_bonus", "game_entry", "game_award", "food_order", "refund", "adjustment"];
+const LEDGER_PAGE = 50;
+
+/** One page of the ledger, filtered and sorted here so the table never holds every entry. */
 app.get("/api/admin/ledger", wrap(async (req) => {
   staff(req, "admin");
   const attendeeId = Number(req.query.attendeeId) || null;
-  return (await pool.query(
-    `SELECT l.id, l.type, l.amount, l.reason, l.created_at, a.id AS attendee_id, a.full_name AS name,
-            st.name AS staff_name, o.number AS order_number, g.name AS game_name
-       FROM ledger l
-       JOIN attendees a ON a.id = l.attendee_id
-       LEFT JOIN staff st ON st.id = l.created_by
-       LEFT JOIN orders o ON o.id = l.order_id
-       LEFT JOIN plays p ON p.id = l.play_id
-       LEFT JOIN games g ON g.id = p.game_id
-      WHERE $1::int IS NULL OR l.attendee_id = $1
-      ORDER BY l.id DESC LIMIT 2000`, [attendeeId])).rows;
+  const type = LEDGER_TYPES.includes(String(req.query.type)) ? String(req.query.type) : null;
+  const q = String(req.query.q ?? "").trim().slice(0, 100);
+  const order = req.query.sort === "amount" ? "l.amount" : "l.id";
+  const dir = req.query.dir === "asc" ? "ASC" : "DESC";
+  const page = Math.min(100_000, Math.max(1, Math.floor(Number(req.query.page)) || 1));
+  const where = `WHERE ($1::int IS NULL OR l.attendee_id = $1) AND ($2::text IS NULL OR l.type = $2)
+        AND ($3 = '' OR a.full_name ILIKE '%' || $3 || '%' OR l.reason ILIKE '%' || $3 || '%')`;
+  const args = [attendeeId, type, q];
+  const [rows, [{ total }]] = await Promise.all([
+    pool.query(
+      `SELECT l.id, l.type, l.amount, l.reason, l.created_at, a.id AS attendee_id, a.full_name AS name,
+              st.name AS staff_name, o.number AS order_number, g.name AS game_name
+         FROM ledger l
+         JOIN attendees a ON a.id = l.attendee_id
+         LEFT JOIN staff st ON st.id = l.created_by
+         LEFT JOIN orders o ON o.id = l.order_id
+         LEFT JOIN plays p ON p.id = l.play_id
+         LEFT JOIN games g ON g.id = p.game_id
+        ${where}
+        ORDER BY ${order} ${dir}, l.id ${dir} LIMIT ${LEDGER_PAGE} OFFSET $4`, [...args, (page - 1) * LEDGER_PAGE]).then((r) => r.rows),
+    pool.query(`SELECT count(*)::int AS total FROM ledger l JOIN attendees a ON a.id = l.attendee_id ${where}`, args).then((r) => r.rows),
+  ]);
+  return { rows, total, page, size: LEDGER_PAGE };
 }));
 
 // ---------- live dashboard ----------

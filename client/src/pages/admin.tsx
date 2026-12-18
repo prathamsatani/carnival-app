@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api, useAction, tokens } from "@/lib/api";
 import { Section } from "@/components/Section";
 import { Button } from "@/components/ui/button";
@@ -14,7 +14,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { cn, randomUUID } from "@/lib/utils";
 import { Link, useLocation, useSearch } from "wouter";
 import { AlertTriangle } from "lucide-react";
-import { CARD } from "@/components/Section";
+import { CARD, PAGE_SIZE as PAGE, Pager, pageOf, usePage } from "@/components/Section";
+import { useDebounced } from "./staff";
 import { AdminGames } from "./games";
 import { AdminPlaces } from "./guide";
 import { AdminBroadcasts } from "./broadcasts";
@@ -224,6 +225,8 @@ function ApprovedImport() {
   preview?.rows.forEach((r) => counts[r.status]++);
   const decided = Object.values(decisions).filter(Boolean).length;
   const rows = preview?.rows.filter((r) => show === "all" || r.status === show) ?? [];
+  const [page, setPage] = usePage(`${preview?.batchId}:${show}`);
+  const shown = pageOf(rows, page);
 
   return (
     <Section title="Approved list import" description="Upload a .csv or .xlsx with name and mobile columns. Imports only add approvals."
@@ -256,7 +259,7 @@ function ApprovedImport() {
                   <th className="px-3 py-2 font-medium">Mobile</th><th className="px-3 py-2 font-medium">Result</th></tr>
               </thead>
               <tbody>
-                {rows.map((r) => (
+                {shown.rows.map((r) => (
                   <tr key={r.row} className="border-t border-sp-border">
                     <td className="px-3 py-2 tabular-nums">{r.row}</td>
                     <td className="px-3 py-2">{r.name}</td>
@@ -280,6 +283,7 @@ function ApprovedImport() {
               </tbody>
             </table>
           </div>
+          <Pager page={shown.page} total={rows.length} onPage={setPage} className="-mt-3" />
           <div className="flex gap-2">
             <Button variant="outline" onClick={() => setPreview(null)}>Discard</Button>
             <AlertDialog>
@@ -319,6 +323,8 @@ function Attendees() {
     (show === "all" || (show === "approved" ? p.approved : show === "not_approved" ? !p.approved
       : show === "checked_in" ? !!p.checked_in_at : !p.checked_in_at)));
   const all = res.data?.people ?? [];
+  const [page, setPage] = usePage(`${t}:${show}`);
+  const { page: p0, start } = pageOf(rows, page);
   return (
     <Section title="Attendees"
       description={`${all.length} people · ${all.filter((p) => p.checked_in_at).length} checked in · ${all.filter((p) => p.approved).length} approved`}
@@ -338,8 +344,9 @@ function Attendees() {
             <th className="px-3 py-2 font-medium">Approved</th><th className="px-3 py-2 font-medium">Checked in</th>
             <th className="px-3 py-2 text-right font-medium">Balance</th><th className="py-2 pl-3 print:hidden" /></tr></thead>
           <tbody>
-            {rows.map((p) => (
-              <tr key={p.id} className={cn("border-t border-sp-border", !p.active && "text-sp-muted")}>
+            {rows.map((p, i) => (
+              <tr key={p.id} className={cn("border-t border-sp-border", !p.active && "text-sp-muted",
+                (i < start || i >= start + PAGE) && "hidden print:table-row")}>
                 <td className="py-2 pr-3 font-medium">{p.name}{!p.active && " (deactivated)"}</td>
                 <td className="px-3 py-2 tabular-nums">…{p.mobile_last4}</td>
                 <td className="px-3 py-2">{p.source}</td>
@@ -371,6 +378,7 @@ function Attendees() {
           </tbody>
         </table>
       </div>
+      <Pager page={p0} total={rows.length} onPage={setPage} />
     </Section>
   );
 }
@@ -483,13 +491,16 @@ function Ledger() {
   const search = new URLSearchParams(useSearch());
   const attendee = Number(search.get("attendee")) || null;
   const [, go] = useLocation();
-  const rows = useQuery<Row[]>({ queryKey: ["/api/admin/ledger", attendee ? `?attendeeId=${attendee}` : ""] });
   const [text, setText] = useState(""), [type, setType] = useState("all");
   const [sort, setSort] = useState<{ by: "time" | "amount"; desc: boolean }>({ by: "time", desc: true });
-  const t = text.trim().toLowerCase();
-  const shown = (rows.data ?? [])
-    .filter((r) => (type === "all" || r.type === type) && (!t || r.name.toLowerCase().includes(t) || (r.reason ?? "").toLowerCase().includes(t)))
-    .sort((a, b) => (sort.by === "time" ? a.id - b.id : a.amount - b.amount) * (sort.desc ? -1 : 1));
+  const q = useDebounced(text.trim(), 250);
+  const filters = new URLSearchParams({ attendeeId: String(attendee ?? ""), q, type, sort: sort.by, dir: sort.desc ? "desc" : "asc" }).toString();
+  const [page, setPage] = usePage(filters);
+  // Filtered, sorted and paged on the server: the ledger outgrows what one table should hold within the first hour.
+  const res = useQuery<{ rows: Row[]; total: number; page: number; size: number }>({
+    queryKey: ["/api/admin/ledger", `?${filters}&page=${page}`], placeholderData: keepPreviousData,
+  });
+  const shown = res.data?.rows ?? [];
   const header = (by: "time" | "amount", label: string, right?: boolean) => (
     <th className={cn("px-3 py-2 font-medium", right && "text-right")} aria-sort={sort.by === by ? (sort.desc ? "descending" : "ascending") : "none"}>
       <button type="button" className="min-h-8 font-medium" onClick={() => setSort({ by, desc: sort.by === by ? !sort.desc : true })}>
@@ -503,7 +514,7 @@ function Ledger() {
         <div className="flex flex-wrap items-center gap-2 p-5 pb-3">
           {attendee && (
             <span className="inline-flex items-center gap-2 rounded-full bg-sp-accent-subtle px-3 py-1 text-sm text-sp-accent">
-              {rows.data?.[0]?.name ?? "One person"}
+              {shown[0]?.name ?? "One person"}
               <button type="button" className="min-h-8 underline" onClick={() => go("/admin/ledger")}>Show everyone</button>
             </span>
           )}
@@ -512,7 +523,7 @@ function Ledger() {
             <option value="all">All types</option>
             {Object.entries(TYPE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
-          <span className="text-sm text-sp-muted">{shown.length} entries</span>
+          <span className="text-sm text-sp-muted">{res.data?.total ?? 0} entries</span>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
@@ -533,6 +544,7 @@ function Ledger() {
             </tbody>
           </table>
         </div>
+        {res.data && <Pager page={res.data.page} total={res.data.total} size={res.data.size} onPage={setPage} className="border-t border-sp-border px-5" />}
       </Section>
       <Adjustment presetId={attendee} />
     </div>
