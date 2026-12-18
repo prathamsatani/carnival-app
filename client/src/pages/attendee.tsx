@@ -4,7 +4,7 @@ import { Link, useLocation, useRoute } from "wouter";
 import { Home as HomeIcon, UtensilsCrossed, ReceiptText, History as HistoryIcon, Minus, Plus, Bell, QrCode, Map as MapIcon, Menu as MoreIcon, Megaphone, ChevronRight } from "lucide-react";
 import { FeedAlerts, LatestAnnouncement } from "./broadcasts";
 import QRCode from "qrcode";
-import { api, useAction, orderNo, tokens, queryClient } from "@/lib/api";
+import { api, useAction, orderNo, tokens } from "@/lib/api";
 import { CARD } from "@/components/Section";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -30,15 +30,13 @@ const OPEN = ["received", "preparing", "ready"];
 
 export function LoginLanding() {
   const [, params] = useRoute("/l/:secret");
-  const [, go] = useLocation();
   const [error, setError] = useState("");
   useEffect(() => {
-    api<{ name: string }>("POST", "/api/login", { secret: params!.secret }).then(
-      async (r) => {
-        await queryClient.invalidateQueries();
-        go("/", { replace: true }); // keeps the secret out of the address bar and screenshots
-        toast({ title: `Welcome, ${r.name.split(" ")[0]}` });
-      },
+    api("POST", "/api/login", { secret: params!.secret }).then(
+      // A full load, not a client-side go("/"): the router re-rendered before the new session reached it, so a phone
+      // still holding a staff login was redirected to the staff home and then to /staff/login. It also drops that
+      // login's live socket and cached data. replace keeps the secret out of history, the address bar and screenshots.
+      () => location.replace("/"),
       (e) => setError(e.message));
   }, [params!.secret]);
   return (
