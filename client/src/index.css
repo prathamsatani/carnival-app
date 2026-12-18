@@ -1,0 +1,126 @@
+@import "tailwindcss";
+
+@plugin "tailwindcss-animate";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme {
+  --font-sans: "Inter Variable", "system-ui", "sans-serif";
+  /* Sparsh / Radius (#196): sm 6, md 10, lg 14, xl 20, 2xl 28, full 999 */
+  --radius-sm: 0.375rem;
+  --radius-md: 0.625rem;
+  --radius-lg: 0.875rem;
+  --radius-xl: 1.25rem;
+  --radius-2xl: 1.75rem;
+  --radius-full: 9999px;
+
+  --color-background: #fdfbf7;        /* bg/canvas */
+  --color-foreground: #1f1b16;        /* text/primary */
+
+  --color-card: #ffffff;              /* bg/surface */
+  --color-card-foreground: #1f1b16;
+
+  --color-popover: #ffffff;
+  --color-popover-foreground: #1f1b16;
+
+  --color-primary: #c2410c;           /* accent/default - saffron */
+  --color-primary-foreground: #fdfbf7; /* text/inverse */
+
+  --color-secondary: #f7f2e9;         /* bg/subtle */
+  --color-secondary-foreground: #4a4139; /* text/secondary */
+
+  --color-muted: #f7f2e9;
+  --color-muted-foreground: #7a6e60;  /* text/muted */
+
+  --color-accent: #fef0e7;            /* accent/subtle */
+  --color-accent-foreground: #c2410c;
+
+  --color-destructive: #b91c1c;       /* status/danger */
+  --color-destructive-foreground: #fdfbf7;
+
+  --color-border: #e7dfd0;            /* border/default */
+  --color-input: #e7dfd0;
+  --color-ring: #c2410c;              /* border/focus */
+
+  --color-chart-1: #c2410c;
+  --color-chart-2: #0f766e;
+  --color-chart-3: #b45309;
+  --color-chart-4: #7c2d12;
+  --color-chart-5: #4d7c0f;
+  --color-chart-6: #7e22ce;           /* chart/6, the Dashboard's second series */
+
+  /* Sparsh Figma design tokens (01 · Foundations). The app-wide theme above is
+     now mapped onto these values (#196); the sp-* aliases below are retained
+     because Progress.tsx (#79) addresses them directly. */
+  --font-display: "Source Serif 4 Variable", "Georgia", serif;
+  --color-sp-canvas: #fdfbf7;
+  --color-sp-surface: #ffffff;
+  --color-sp-subtle: #f7f2e9;
+  --color-sp-inset: #f1eadc;
+  --color-sp-border: #e7dfd0;
+  --color-sp-border-strong: #d6c9b2;
+  --color-sp-border-accent: #f5c9b0;
+  --color-sp-border-focus: #c2410c;
+  --color-sp-text: #1f1b16;
+  --color-sp-text-secondary: #4a4139;
+  --color-sp-muted: #7a6e60;
+  --color-sp-inverse: #fdfbf7;
+  --color-sp-accent: #c2410c;
+  --color-sp-accent-deep: #7c2d12;
+  --color-sp-accent-subtle: #fef0e7;
+  --color-sp-accent-hover: #9a3412;
+  --color-sp-danger: #b91c1c;
+  --color-sp-danger-subtle: #fbeaea;
+  --color-sp-deep: #2a1e14;
+  --color-sp-gold: #e0a64b;
+  --color-sp-silver: #cfc7ba;
+  --color-sp-bronze: #c67c4e;
+  --color-sp-warning: #b45309;
+  --color-sp-warning-subtle: #fdf3e2;
+  --color-sp-success: #15803d;
+  --color-sp-success-subtle: #e8f5ec;
+  --color-sp-info: #1d4ed8;
+  --color-sp-info-subtle: #e9effd;
+  --shadow-sp-card: 0 4px 10px -2px rgba(41,31,20,0.06), 0 1px 2px 0 rgba(41,31,20,0.05);
+  --shadow-sp-raised: 0 8px 20px -4px rgba(41,31,20,0.08);
+}
+
+@layer base {
+  :root {
+    --button-outline: var(--color-sp-border-strong);
+    --badge-outline: var(--color-sp-border);
+  }
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply font-sans antialiased bg-background text-foreground;
+  }
+  h1, h2, h3 {
+    font-family: var(--font-display);
+  }
+}
+
+/* Below 16px, iPhones zoom into a field when it gets focus. Unlayered, so it wins over the
+   text-sm utilities pages put on their fields; desktop keeps their sizes. */
+@media (max-width: 767px) {
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"]), select, textarea {
+    font-size: 16px;
+  }
+}
+
+/* Reduce motion (OS setting): every animation and transition ends at once, spinners and skeleton
+   pulses included. 0.01ms, not 0, so the animationend that closes dialogs and toasts still fires.
+   Motion driven from script (the Pradesh map) checks the same media query itself. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* iPhone notch and home bar */
+.pb-safe { padding-bottom: env(safe-area-inset-bottom); }
+.pt-safe { padding-top: env(safe-area-inset-top); }
