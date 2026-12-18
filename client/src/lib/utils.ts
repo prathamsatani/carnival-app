@@ -12,3 +12,6 @@ export function randomUUID(): string {
     (Number(c) ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (Number(c) / 4)))).toString(16),
   )
 }
+
+/** On a phone the form sits under the list, so Edit brings it into view. */
+export const showForm = (id: string) => requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ block: "nearest", behavior: "smooth" }));

@@ -2,6 +2,10 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "wouter";
 import QRCode from "qrcode";
+import {
+  BookText, ChefHat, CircleUser, ClipboardCheck, Dices, Ellipsis, LayoutDashboard, LogOut, Megaphone, MessageSquare, Settings,
+  ShieldCheck, Users, UtensilsCrossed, type LucideIcon,
+} from "lucide-react";
 import { api, useAction, queryClient, tokens } from "@/lib/api";
 import { CARD, Section } from "@/components/Section";
 import { Button } from "@/components/ui/button";
@@ -40,38 +44,101 @@ export function StaffLogin() {
   );
 }
 
+type NavItem = { href: string; label: string; icon: LucideIcon };
+
+export const ADMIN_TABS: NavItem[] = [
+  { href: "/admin", label: "Dashboard", icon: LayoutDashboard }, { href: "/admin/people", label: "People", icon: Users },
+  { href: "/admin/ledger", label: "Ledger", icon: BookText }, { href: "/admin/broadcasts", label: "Messages", icon: Megaphone },
+  { href: "/admin/setup", label: "Setup", icon: Settings },
+];
+export const adminTabOn = (loc: string, href: string) => href === "/admin" ? loc === href : loc === href || loc.startsWith(`${href}/`);
+
+/** A dialog that slides up from the bottom edge on every screen size. Overrides the centred dialog's position and zoom. */
+const SHEET = "top-auto bottom-0 left-0 w-full max-w-none translate-x-0 translate-y-0 gap-3 rounded-none rounded-t-[20px] border-x-0 border-b-0 p-5 " +
+  "pb-[calc(1.25rem+env(safe-area-inset-bottom))] [--tw-enter-translate-x:0]! [--tw-exit-translate-x:0]! [--tw-enter-translate-y:100%]! " +
+  "[--tw-exit-translate-y:100%]! [--tw-enter-scale:1]! [--tw-exit-scale:1]!";
+const TAB = (on: boolean) => cn("flex min-h-14 w-full flex-col items-center justify-center gap-0.5 px-1 text-xs font-medium",
+  on ? "text-sp-accent" : "text-sp-muted");
+
+/**
+ * Desktop: one header row with every staff area. Phones: a slim top bar, and one row of tabs at the bottom: the admin
+ * tabs inside Admin, the staff areas elsewhere. The account button opens a sheet with every staff area and Log out.
+ */
 export function StaffShell({ staff, children }: { staff: Staff; children: ReactNode }) {
   const [loc, go] = useLocation();
+  const [sheet, setSheet] = useState(false);
   const links = [
-    can(staff, "desk") && { href: "/desk", label: "Desk" },
-    can(staff, "kitchen") && { href: "/kitchen", label: "Orders" },
-    can(staff, "kitchen") && { href: "/kitchen/menu", label: "Menu" },
-    can(staff, "game_manager") && { href: "/games", label: "Games" },
-    { href: "/messages", label: "Messages" },
-    staff.roles.includes("admin") && { href: "/admin", label: "Admin" },
-  ].filter(Boolean) as { href: string; label: string }[];
+    can(staff, "desk") && { href: "/desk", label: "Desk", icon: ClipboardCheck },
+    can(staff, "kitchen") && { href: "/kitchen", label: "Orders", icon: ChefHat },
+    can(staff, "kitchen") && { href: "/kitchen/menu", label: "Menu", icon: UtensilsCrossed },
+    can(staff, "game_manager") && { href: "/games", label: "Games", icon: Dices },
+    { href: "/messages", label: "Messages", icon: MessageSquare },
+    staff.roles.includes("admin") && { href: "/admin", label: "Admin", icon: ShieldCheck },
+  ].filter(Boolean) as NavItem[];
   const logout = async () => { await api("POST", "/api/logout"); await queryClient.invalidateQueries(); go("/staff/login"); };
-  const active = (href: string) => href === "/admin" ? loc.startsWith("/admin") : loc === href;
+  const inAdmin = loc === "/admin" || loc.startsWith("/admin/");
+  const active = (href: string) => href === "/admin" ? inAdmin : loc === href;
+  // Admin goes first on phones, so it never hides under More.
+  const phone = [...links.filter((l) => l.href === "/admin"), ...links.filter((l) => l.href !== "/admin")];
+  const more = !inAdmin && phone.length > 5;
+  const bar = inAdmin ? ADMIN_TABS.map((t) => ({ ...t, on: adminTabOn(loc, t.href) }))
+    : (more ? phone.slice(0, 4) : phone).map((l) => ({ ...l, on: active(l.href) }));
   return (
     <div className="min-h-dvh bg-background">
       <div className="print:hidden"><FeedAlerts staff /></div>
       <header className="border-b border-sp-border bg-card pt-safe print:hidden">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-x-6 gap-y-1 px-4 py-2 sm:px-6 lg:px-10">
-          <span className="font-[family-name:var(--font-display)] text-lg font-semibold">{APP_NAME}</span>
-          <nav aria-label="Staff" className="flex flex-1 flex-wrap gap-1">
+        <div className="mx-auto flex min-h-14 max-w-[1440px] items-center gap-6 px-4 sm:px-6 md:py-2 lg:px-10">
+          <span className="min-w-0 truncate font-[family-name:var(--font-display)] text-lg font-semibold">{APP_NAME}</span>
+          <nav aria-label="Staff" className="hidden flex-1 flex-wrap gap-1 md:flex">
             {links.map((l) => (
               <Link key={l.href} href={l.href} aria-current={active(l.href) ? "page" : undefined}
-                className={cn("inline-flex min-h-11 items-center rounded-md px-3 text-sm font-medium",
+                className={cn("inline-flex min-h-9 items-center rounded-md px-3 text-sm font-medium",
                   active(l.href) ? "bg-sp-accent-subtle text-sp-accent" : "text-sp-text-secondary hover:bg-sp-subtle")}>
                 {l.label}
               </Link>
             ))}
           </nav>
-          <span className="text-sm text-sp-muted">{staff.name}</span>
-          <Button variant="ghost" size="sm" onClick={logout}>Log out</Button>
+          <span className="hidden max-w-48 truncate text-sm text-sp-muted md:block" title={staff.name}>{staff.name}</span>
+          <Button variant="ghost" size="sm" className="hidden md:inline-flex" onClick={logout}>Log out</Button>
+          <Button variant="ghost" size="icon" className="-mr-2 ml-auto md:hidden [&_svg]:size-6" aria-label={`${staff.name}: staff areas and log out`}
+            title={staff.name} onClick={() => setSheet(true)}><CircleUser aria-hidden /></Button>
         </div>
       </header>
-      <main className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:px-10">{children}</main>
+      <main className="mx-auto max-w-[1440px] px-4 py-6 pb-[calc(5.5rem+env(safe-area-inset-bottom))] sm:px-6 md:pb-6 lg:px-10 print:pb-0">{children}</main>
+      <nav aria-label={inAdmin ? "Admin" : "Staff areas"} className="fixed inset-x-0 bottom-0 z-40 border-t border-sp-border bg-card pb-safe md:hidden print:hidden">
+        <ul className="grid" style={{ gridTemplateColumns: `repeat(${bar.length + (more ? 1 : 0)}, minmax(0, 1fr))` }}>
+          {bar.map(({ href, label, icon: Icon, on }) => (
+            <li key={href}>
+              <Link href={href} aria-current={on ? "page" : undefined} className={TAB(on)}><Icon aria-hidden className="size-5" />{label}</Link>
+            </li>
+          ))}
+          {more && (
+            <li><button type="button" className={TAB(!bar.some((b) => b.on))} onClick={() => setSheet(true)}>
+              <Ellipsis aria-hidden className="size-5" />More
+            </button></li>
+          )}
+        </ul>
+      </nav>
+      <Dialog open={sheet} onOpenChange={setSheet}>
+        <DialogContent className={SHEET}>
+          <DialogHeader className="pr-8 text-left">
+            <DialogTitle className="truncate" title={staff.name}>{staff.name}</DialogTitle>
+            <DialogDescription>Staff areas</DialogDescription>
+          </DialogHeader>
+          <ul className="-mx-2 flex flex-col">
+            {links.map(({ href, label, icon: Icon }) => (
+              <li key={href}>
+                <Link href={href} onClick={() => setSheet(false)} aria-current={active(href) ? "page" : undefined}
+                  className={cn("flex min-h-12 items-center gap-3 rounded-md px-3 text-base font-medium",
+                    active(href) ? "bg-sp-accent-subtle text-sp-accent" : "text-sp-text hover:bg-sp-subtle")}>
+                  <Icon aria-hidden className="size-5" />{label}
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <Button variant="outline" className="min-h-11" onClick={logout}><LogOut aria-hidden />Log out</Button>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

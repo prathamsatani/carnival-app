@@ -11,7 +11,7 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { cn } from "@/lib/utils";
+import { cn, showForm } from "@/lib/utils";
 
 type Place = { id: number | string; name: string; type: string; description: string; location: string; hours: string; open: boolean };
 type Guide = { places: Place[]; mapVersion: number };
@@ -111,7 +111,7 @@ export function AdminPlaces() {
                 </div>
                 <label className="flex min-h-11 items-center gap-2 text-sm">{p.open ? "Open" : "Closed"}
                   <Switch checked={p.open} onCheckedChange={(v) => toggle.mutate({ id: p.id as number, open: v })} aria-label={`${p.name} open`} /></label>
-                <Button variant="outline" size="sm" onClick={() => setF({ ...EMPTY, ...p, id: p.id as number })}>Edit</Button>
+                <Button variant="outline" size="sm" onClick={() => { setF({ ...EMPTY, ...p, id: p.id as number }); showForm("place-form"); }}>Edit</Button>
                 <AlertDialog>
                   <AlertDialogTrigger asChild><Button variant="ghost" size="sm">Remove</Button></AlertDialogTrigger>
                   <AlertDialogContent>
@@ -137,7 +137,7 @@ export function AdminPlaces() {
             <p className="text-sm text-sp-muted">PNG or JPG, up to 5 MB. A new upload replaces the old map.</p>
           </div>
         </div>
-        <form className="flex flex-col gap-3" onSubmit={submit}>
+        <form id="place-form" className="flex scroll-mt-4 flex-col gap-3" onSubmit={submit}>
           <h3 className="text-lg font-semibold">{f.id ? "Edit place" : "Add a place"}</h3>
           <label className="flex flex-col gap-1.5 text-sm font-medium">Name<Input required {...field("name")} /></label>
           <label className="flex flex-col gap-1.5 text-sm font-medium">Type
@@ -150,7 +150,7 @@ export function AdminPlaces() {
             <label className="flex flex-col gap-1.5 text-sm font-medium">Hours<Input placeholder="7 to 10 PM" {...field("hours")} /></label>
           </div>
           <label className="flex flex-col gap-1.5 text-sm font-medium">Description<Input {...field("description")} /></label>
-          <div className="flex gap-2">
+          <div className="flex gap-2 max-md:sticky max-md:bottom-[calc(3.5rem+env(safe-area-inset-bottom))] max-md:z-10 max-md:-mx-5 max-md:border-t max-md:border-sp-border max-md:bg-white max-md:px-5 max-md:py-3">
             {f.id > 0 && <Button type="button" variant="outline" onClick={() => setF(EMPTY)}>Cancel</Button>}
             <Button type="submit" className="flex-1" disabled={save.isPending}>{save.isPending ? "Saving…" : f.id ? "Save place" : "Add place"}</Button>
           </div>
