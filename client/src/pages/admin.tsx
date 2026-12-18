@@ -377,7 +377,7 @@ function Attendees() {
         </select>
       </div>
       <ul className="-mx-5 divide-y divide-sp-border border-y border-sp-border md:hidden print:hidden">
-        {rows.length === 0 && <li className="px-5 py-4 text-sp-muted">No one matches.</li>}
+        {res.data && rows.length === 0 && <li className="px-5 py-4 text-sp-muted">{t || show !== "all" ? "No one matches." : "No attendees yet."}</li>}
         {rows.slice(start, start + PAGE).map((p) => (
           <li key={p.id} className={cn("flex flex-col gap-1 px-5 py-3", !p.active && "text-sp-muted")}>
             <div className="flex items-baseline justify-between gap-3">
@@ -604,7 +604,7 @@ function Ledger() {
           <span className="text-sm text-sp-muted">{res.data?.total ?? 0} entries</span>
         </div>
         <ul className="divide-y divide-sp-border border-t border-sp-border md:hidden">
-          {res.data && shown.length === 0 && <li className="px-5 py-4 text-sp-muted">No entries match.</li>}
+          {res.data && shown.length === 0 && <li className="px-5 py-4 text-sp-muted">{attendee || q || type !== "all" ? "No entries match." : "No entries yet."}</li>}
           {shown.map((r) => (
             <li key={r.id} className="flex flex-col gap-0.5 px-5 py-3 text-sm">
               <div className="flex items-baseline justify-between gap-3">

@@ -274,7 +274,7 @@ export function AdminGames() {
         <p className="text-[13px] font-medium text-sp-muted">Awards per manager show how each booth is running. Win rate counts results each manager recorded.</p></div>
       <div className="grid gap-6 py-5 md:px-5 xl:grid-cols-[1fr_380px]">
         <div className="flex flex-col gap-4">
-          {games.data?.length === 0 && <p className="text-sp-muted">No games yet.</p>}
+          {games.data?.length === 0 && <p className="px-5 text-sp-muted md:px-0">No games yet.</p>}
           {games.data?.map((g) => {
             const plays = g.byManager.reduce((n, m) => n + m.plays, 0);
             return (
