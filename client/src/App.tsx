@@ -15,7 +15,7 @@ type Session = { attendee?: { id: number; name: string }; staff?: Staff };
 function Routes() {
   const session = useQuery<Session>({ queryKey: ["/api/session"] });
   const s = session.data;
-  useLive(!!(s?.attendee || s?.staff));
+  useLive(s?.attendee ? `a${s.attendee.id}` : s?.staff ? `s${s.staff.id}` : null);
   if (!s) return null;
 
   const staffHome = s.staff && (can(s.staff, "desk") ? "/desk" : can(s.staff, "kitchen") ? "/kitchen" : can(s.staff, "game_manager") ? "/games" : "/admin");

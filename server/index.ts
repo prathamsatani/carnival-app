@@ -1116,13 +1116,23 @@ server.on("upgrade", async (req, socket, head) => {
   }
   wss.handleUpgrade(req, socket, head, (ws) => {
     clients.set(ws, subs);
+    alive.add(ws);
+    ws.on("pong", () => alive.add(ws));
     ws.on("close", () => clients.delete(ws));
     ws.on("error", () => clients.delete(ws));
   });
 });
 
-// The ALB idles out after 300 s; a ping every 30 s keeps sockets open.
-setInterval(() => { for (const ws of clients.keys()) ws.ping(); }, 30_000).unref();
+// The ALB idles out after 300 s; a ping every 30 s keeps sockets open. A socket that missed the last pong
+// (a phone that slept, a lost network) is dropped, so pushes stop going to it and its entry is freed.
+const alive = new WeakSet<WebSocket>();
+setInterval(() => {
+  for (const ws of clients.keys()) {
+    if (!alive.has(ws)) { ws.terminate(); continue; }
+    alive.delete(ws);
+    ws.ping();
+  }
+}, 30_000).unref();
 // The admin dashboard refreshes every 10 s: a few cheap aggregates, fetched only by screens showing it.
 setInterval(() => { for (const [ws, subs] of clients) if (subs.has("admin")) ws.send('["/api/admin/dashboard"]'); }, 10_000).unref();
 

@@ -41,23 +41,47 @@ export function useAction<V = void>(fn: (v: V) => Promise<unknown>, opts: { succ
 
 /**
  * One socket per page. The server sends query keys to refetch. On every (re)connect everything is refetched,
- * so a phone that slept or lost Wi-Fi catches up.
+ * so a phone that slept or lost Wi-Fi catches up. `who` names the signed-in person (null: nobody): the server
+ * picks a socket's channels when it connects, so a new person gets a new socket.
  */
-export function useLive(enabled: boolean) {
+export function useLive(who: string | null) {
   useEffect(() => {
-    if (!enabled) return;
-    let ws: WebSocket, stopped = false, retry = 1000, first = true;
+    if (!who) return;
+    let ws: WebSocket, stopped = false, retry = 1000, first = true, timer: ReturnType<typeof setTimeout>;
     const open = () => {
-      ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
-      ws.onopen = () => { retry = 1000; if (!first) queryClient.invalidateQueries(); first = false; };
-      ws.onmessage = (e) => {
+      clearTimeout(timer);
+      const s = ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+      s.onopen = () => { retry = 1000; if (!first) queryClient.invalidateQueries(); first = false; };
+      s.onmessage = (e) => {
         for (const key of JSON.parse(e.data) as string[]) queryClient.invalidateQueries({ queryKey: [key] });
       };
-      ws.onclose = () => { if (!stopped) setTimeout(open, (retry = Math.min(retry * 2, 15_000))); };
+      // Only the current socket reconnects: one replaced on wake closes quietly. Any later socket catches up,
+      // even when this one never opened.
+      s.onclose = () => {
+        first = false;
+        if (!stopped && s === ws) timer = setTimeout(open, (retry = Math.min(retry * 2, 15_000)));
+      };
+    };
+    // A phone that slept or a laptop that changed networks can keep a dead socket that still reads as open, and
+    // pushes sent meanwhile are lost. On wake start a fresh socket; its onopen refetches what's on screen.
+    const wake = () => {
+      if (document.visibilityState !== "visible") return;
+      first = false;
+      const old = ws;
+      open();
+      old.close();
     };
     open();
-    return () => { stopped = true; ws.close(); };
-  }, [enabled]);
+    document.addEventListener("visibilitychange", wake);
+    window.addEventListener("online", wake);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", wake);
+      window.removeEventListener("online", wake);
+      ws.close();
+    };
+  }, [who]);
 }
 
 export const orderNo = (n: number) => `#${String(n).padStart(3, "0")}`;
