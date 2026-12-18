@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 /** The one card look; add padding next to it, e.g. cn(CARD, "p-5"). */
-export const CARD = "overflow-hidden rounded-[14px] border border-sp-border bg-white shadow-sp-card";
+export const CARD = "overflow-clip rounded-[14px] border border-sp-border bg-white shadow-sp-card";
 
 /** Figma form/detail card: serif Heading/20 row (with optional action) over a body. */
 export function Section({ title, info, description, action, children, bodyClass = "p-5", className }: {
