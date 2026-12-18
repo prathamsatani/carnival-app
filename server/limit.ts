@@ -1,0 +1,31 @@
+// ponytail: in-memory per task, so 2 tasks double the real limit (spec section 11 accepts this).
+export const MAX_KEYS = 50_000;
+const hits = new Map<string, { n: number; reset: number }>();
+
+/** Counts a hit on key (unless count is false); true once the window holds more than max. */
+export function overLimit(key: string, max: number, windowMs: number, count = true, now = Date.now()) {
+  let h = hits.get(key);
+  if (!h || h.reset < now) {
+    if (!count) return false; // a peek never adds a key, so blocked callers can't grow the map
+    if (!h && hits.size >= MAX_KEYS) evict(now);
+    hits.set(key, (h = { n: 0, reset: now + windowMs }));
+  }
+  if (count) h.n++;
+  return count ? h.n > max : h.n >= max; // peek: blocked once max failures are used up
+}
+
+/**
+ * Makes room without ever wiping every counter, so a flood of new keys can't reset someone's login lockout:
+ * drop expired windows first, then the oldest keys.
+ * ponytail: oldest-first can still drop a live lockout if MAX_KEYS live keys exist at once. Only failed logins
+ * add keys for anonymous callers, capped per IP, so that takes thousands of IPs; move to Redis/WAF if it matters.
+ */
+function evict(now: number) {
+  for (const [k, h] of hits) if (h.reset < now) hits.delete(k);
+  for (const k of hits.keys()) {
+    if (hits.size < MAX_KEYS) break;
+    hits.delete(k);
+  }
+}
+
+export const resetLimits = () => hits.clear(); // tests only
