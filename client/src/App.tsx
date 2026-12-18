@@ -34,10 +34,10 @@ function Routes() {
       <Route path="/kitchen">{staffPage("kitchen", <KitchenQueue />)}</Route>
       <Route path="/kitchen/menu">{staffPage("kitchen", <KitchenMenu />)}</Route>
       <Route path="/admin">{staffPage("admin", <AdminDashboardPage />)}</Route>
-      <Route path="/admin/people">{staffPage("admin", <AdminPeoplePage />)}</Route>
+      <Route path="/admin/people/:section?">{staffPage("admin", <AdminPeoplePage />)}</Route>
       <Route path="/admin/ledger">{staffPage("admin", <AdminLedgerPage />)}</Route>
       <Route path="/admin/broadcasts">{staffPage("admin", <AdminBroadcastsPage />)}</Route>
-      <Route path="/admin/setup">{staffPage("admin", <AdminSetupPage />)}</Route>
+      <Route path="/admin/setup/:section?">{staffPage("admin", <AdminSetupPage />)}</Route>
       <Route path="/messages">{s.staff ? <StaffShell staff={s.staff}><StaffMessages /></StaffShell> : <Redirect to="/staff/login" />}</Route>
       <Route path="/games">{staffPage("game_manager", <MyGames />)}</Route>
       <Route path="/menu">{attendeePage(<Menu />)}</Route>

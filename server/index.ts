@@ -825,7 +825,7 @@ app.post("/api/admin/adjustments", wrap(async (req) => {
 }));
 
 const LEDGER_TYPES = ["ticket_grant", "early_bird_bonus", "game_entry", "game_award", "food_order", "refund", "adjustment"];
-const LEDGER_PAGE = 50;
+const LEDGER_PAGE = 10; // matches PAGE_SIZE in client/src/components/Section.tsx
 
 /**
  * One page of the ledger, filtered and sorted here so the table never holds every entry.

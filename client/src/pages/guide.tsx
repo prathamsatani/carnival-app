@@ -99,7 +99,7 @@ export function AdminPlaces() {
 
   return (
     <Section title="Guide and map" description="Games are listed automatically from the game setup. Location labels should match markers drawn on the map.">
-      <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
+      <div className="grid gap-6 xl:grid-cols-[1fr_380px]">
         <div className="flex flex-col gap-4">
           <ul className="divide-y divide-sp-border rounded-[10px] border border-sp-border">
             {own.length === 0 && <li className="p-4 text-sp-muted">No places yet.</li>}
