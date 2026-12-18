@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { api, useAction, tokens } from "@/lib/api";
 import { Section } from "@/components/Section";
 import { Button } from "@/components/ui/button";
@@ -495,11 +495,17 @@ function Ledger() {
   const [sort, setSort] = useState<{ by: "time" | "amount"; desc: boolean }>({ by: "time", desc: true });
   const q = useDebounced(text.trim(), 250);
   const filters = new URLSearchParams({ attendeeId: String(attendee ?? ""), q, type, sort: sort.by, dir: sort.desc ? "desc" : "asc" }).toString();
-  const [page, setPage] = usePage(filters);
+  // Page 1 always reads the ledger as it is now. Later pages stay on page 1's snapshot (asOf), so entries
+  // arriving while the admin browses can't shift rows between pages. New filters start again at page 1.
+  const [nav, setNav] = useState({ filters, page: 1, asOf: "" });
+  const { page, asOf } = nav.filters === filters ? nav : { page: 1, asOf: "" };
   // Filtered, sorted and paged on the server: the ledger outgrows what one table should hold within the first hour.
-  const res = useQuery<{ rows: Row[]; total: number; page: number; size: number }>({
-    queryKey: ["/api/admin/ledger", `?${filters}&page=${page}`], placeholderData: keepPreviousData,
+  const res = useQuery<{ rows: Row[]; total: number; page: number; size: number; asOf: string; person: string | null }>({
+    queryKey: ["/api/admin/ledger", `?${filters}&page=${page}${asOf ? `&asOf=${asOf}` : ""}`],
+    // Keep the old rows on screen only while turning pages, never across a filter change: they'd pass for the new filter's.
+    placeholderData: (prev, prevQuery) => (String(prevQuery?.queryKey[1]).startsWith(`?${filters}&page=`) ? prev : undefined),
   });
+  const turn = (n: number) => setNav({ filters, page: n, asOf: n === 1 ? "" : res.data!.asOf });
   const shown = res.data?.rows ?? [];
   const header = (by: "time" | "amount", label: string, right?: boolean) => (
     <th className={cn("px-3 py-2 font-medium", right && "text-right")} aria-sort={sort.by === by ? (sort.desc ? "descending" : "ascending") : "none"}>
@@ -514,7 +520,7 @@ function Ledger() {
         <div className="flex flex-wrap items-center gap-2 p-5 pb-3">
           {attendee && (
             <span className="inline-flex items-center gap-2 rounded-full bg-sp-accent-subtle px-3 py-1 text-sm text-sp-accent">
-              {shown[0]?.name ?? "One person"}
+              {res.data?.person ?? "One person"}
               <button type="button" className="min-h-8 underline" onClick={() => go("/admin/ledger")}>Show everyone</button>
             </span>
           )}
@@ -544,7 +550,7 @@ function Ledger() {
             </tbody>
           </table>
         </div>
-        {res.data && <Pager page={res.data.page} total={res.data.total} size={res.data.size} onPage={setPage} className="border-t border-sp-border px-5" />}
+        {res.data && <Pager page={res.data.page} total={res.data.total} size={res.data.size} onPage={turn} className="border-t border-sp-border px-5" />}
       </Section>
       <Adjustment presetId={attendee} />
     </div>
