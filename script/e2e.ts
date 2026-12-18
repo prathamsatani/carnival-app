@@ -33,7 +33,7 @@ r = await admin.call("POST", "/api/admin/adjustments", { attendeeId: id, amount:
 ok(r.status === 409, `adjustment below zero refused (${r.status} ${r.data.error})`);
 ok((await admin.call("POST", "/api/admin/adjustments", { attendeeId: id, amount: 5, reason: " ", key: key + "c" })).status === 400, "adjustment without reason refused");
 ok((await guest.call("POST", "/api/admin/adjustments", { attendeeId: id, amount: 5, reason: "me", key: key + "d" })).status >= 401, "guest cannot adjust");
-const led = (await admin.call("GET", `/api/admin/ledger?attendeeId=${id}`)).data;
+const led = (await admin.call("GET", `/api/admin/ledger?attendeeId=${id}`)).data.rows;
 ok(led.length >= 2 && led.every((l: any) => l.attendee_id === id) && led[0].type === "adjustment" && led[0].reason === "Lost wristband", "ledger filtered by person, newest first");
 const dash = (await admin.call("GET", "/api/admin/dashboard")).data;
 ok(dash.tokens.ok && dash.tokens.circulation === dash.tokens.expected, `dashboard reconciles (${dash.tokens.circulation} = ${dash.tokens.expected})`);
