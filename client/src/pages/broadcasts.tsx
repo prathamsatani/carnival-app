@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, Megaphone, X } from "lucide-react";
 import { api, useAction } from "@/lib/api";
-import { CARD, Section } from "@/components/Section";
+import { CARD, Pager, Section, pageOf, usePage } from "@/components/Section";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
@@ -146,6 +146,8 @@ export function AdminBroadcasts() {
   });
   const retract = useAction((id: number) => api("POST", `/api/admin/broadcasts/${id}/retract`), { success: "Retracted" });
   const who = TARGETS.find((t) => t.value === target)!.label;
+  const [page, setPage] = usePage("");
+  const shown = pageOf(sent.data ?? [], page);
   return (
     <div className="grid items-start gap-6 lg:grid-cols-[420px_1fr]">
       <Section title="Send a message" description="Sent right away. It can't be edited: retract it and send a new one.">
@@ -190,7 +192,7 @@ export function AdminBroadcasts() {
       <Section title="Sent" bodyClass="p-0">
         <ul className="divide-y divide-sp-border">
           {sent.data?.length === 0 && <li className="p-5 text-sp-muted">Nothing sent yet.</li>}
-          {sent.data?.map((m) => (
+          {shown.rows.map((m) => (
             <li key={m.id} className={cn("flex flex-wrap items-start gap-3 p-5", m.retracted_at && "opacity-60")}>
               <div className="min-w-0 flex-1">
                 <p className="text-sm text-sp-muted">
@@ -219,6 +221,7 @@ export function AdminBroadcasts() {
             </li>
           ))}
         </ul>
+        <Pager page={shown.page} total={sent.data?.length ?? 0} onPage={setPage} className="border-t border-sp-border px-5" />
       </Section>
     </div>
   );

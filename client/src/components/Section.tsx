@@ -35,7 +35,7 @@ export function Section({ title, info, description, action, children, bodyClass 
   );
 }
 
-export const PAGE_SIZE = 50;
+export const PAGE_SIZE = 10;
 
 /** A page number that goes back to 1 whenever `filters` changes, so a new filter never opens on an empty page. */
 export function usePage(filters: string) {
