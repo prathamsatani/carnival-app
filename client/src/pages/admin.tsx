@@ -54,9 +54,10 @@ type Sections = readonly (readonly [slug: string, label: string, page: () => Rea
  */
 function SectionedTab({ base, label, sections }: { base: string; label: string; sections: Sections }) {
   const [, params] = useRoute<{ section?: string }>(`${base}/:section?`);
-  const current = sections.find(([slug]) => slug === params?.section);
-  if (!current) return <Redirect to={`${base}/${sections[0][0]}`} replace />;
-  const [slug, , Page] = current;
+  const known = sections.some(([s]) => s === params?.section);
+  // The bare tab (or a mistyped section) shows the first section and moves the URL there. It renders the same tree
+  // as a real section, so clicking the tab from inside it doesn't unmount the sections and lose their state.
+  const slug = known ? params!.section! : sections[0][0];
   return (
     <>
       <AdminNav />
@@ -70,8 +71,11 @@ function SectionedTab({ base, label, sections }: { base: string; label: string; 
             </Link>
           ))}
         </nav>
-        <div className="min-w-0 flex-1"><Page /></div>
+        {/* Every section stays mounted and only the current one shows, so an unconfirmed import or a half-filled
+            form survives a look at another section. */}
+        {sections.map(([s, , Page]) => <div key={s} className={cn("min-w-0 flex-1", s !== slug && "hidden")}><Page /></div>)}
       </div>
+      {!known && <Redirect to={`${base}/${slug}`} replace />}
     </>
   );
 }
