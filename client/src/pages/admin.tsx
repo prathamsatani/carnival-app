@@ -15,7 +15,7 @@ import { cn, randomUUID } from "@/lib/utils";
 import { Link, Redirect, useLocation, useRoute, useSearch } from "wouter";
 import { AlertTriangle } from "lucide-react";
 import { CARD, PAGE_SIZE as PAGE, Pager, pageOf, usePage } from "@/components/Section";
-import { useDebounced } from "./staff";
+import { ADMIN_TABS, adminTabOn, useDebounced } from "./staff";
 import { AdminGames } from "./games";
 import { AdminPlaces } from "./guide";
 import { AdminBroadcasts } from "./broadcasts";
@@ -23,17 +23,13 @@ import { orderNo } from "@/lib/api";
 
 const ROLES = [["admin", "Admin"], ["desk", "Desk"], ["kitchen", "Kitchen"], ["game_manager", "Game manager"]] as const;
 
-const TABS = [
-  ["/admin", "Dashboard"], ["/admin/people", "People"], ["/admin/ledger", "Ledger"],
-  ["/admin/broadcasts", "Messages"], ["/admin/setup", "Setup"],
-] as const;
-
+/** Desktop only: on phones the same tabs are the bottom bar (StaffShell). */
 function AdminNav() {
   const [loc] = useLocation();
   return (
-    <nav aria-label="Admin" className="mb-6 flex gap-1 overflow-x-auto border-b border-sp-border print:hidden">
-      {TABS.map(([href, label]) => {
-        const on = href === "/admin" ? loc === href : loc === href || loc.startsWith(`${href}/`);
+    <nav aria-label="Admin" className="mb-6 hidden gap-1 border-b border-sp-border md:flex print:hidden">
+      {ADMIN_TABS.map(({ href, label }) => {
+        const on = adminTabOn(loc, href);
         return (
           <Link key={href} href={href} aria-current={on ? "page" : undefined}
             className={cn("inline-flex min-h-11 shrink-0 items-center border-b-2 px-3 text-sm font-medium",
@@ -49,11 +45,12 @@ function AdminNav() {
 type Sections = readonly (readonly [slug: string, label: string, page: () => React.ReactNode])[];
 
 /**
- * A tab with several sections: one section at a time, picked from a left sidebar (a row of chips on phones),
+ * A tab with several sections: one section at a time, picked from a left sidebar (a native select on phones),
  * each at its own URL (/admin/setup/games) so it can be linked and survives a reload.
  */
 function SectionedTab({ base, label, sections }: { base: string; label: string; sections: Sections }) {
   const [, params] = useRoute<{ section?: string }>(`${base}/:section?`);
+  const [, go] = useLocation();
   const known = sections.some(([s]) => s === params?.section);
   // The bare tab (or a mistyped section) shows the first section and moves the URL there. It renders the same tree
   // as a real section, so clicking the tab from inside it doesn't unmount the sections and lose their state.
@@ -61,11 +58,17 @@ function SectionedTab({ base, label, sections }: { base: string; label: string; 
   return (
     <>
       <AdminNav />
+      <label className="mb-4 flex flex-col gap-1.5 text-sm font-medium md:hidden print:hidden">{label}
+        <select value={slug} onChange={(e) => go(`${base}/${e.target.value}`)}
+          className="min-h-11 rounded-md border border-sp-border bg-white px-3 text-base">
+          {sections.map(([s, l]) => <option key={s} value={s}>{l}</option>)}
+        </select>
+      </label>
       <div className="flex flex-col gap-6 md:flex-row md:items-start">
-        <nav aria-label={`${label} sections`} className="flex gap-1 overflow-x-auto md:sticky md:top-6 md:w-52 md:shrink-0 md:flex-col print:hidden">
+        <nav aria-label={`${label} sections`} className="hidden md:sticky md:top-6 md:flex md:w-52 md:shrink-0 md:flex-col md:gap-1 print:hidden">
           {sections.map(([s, l]) => (
             <Link key={s} href={`${base}/${s}`} aria-current={s === slug ? "page" : undefined}
-              className={cn("inline-flex min-h-11 shrink-0 items-center rounded-md px-3 text-sm font-medium md:min-h-9",
+              className={cn("inline-flex min-h-9 items-center rounded-md px-3 text-sm font-medium",
                 s === slug ? "bg-sp-accent-subtle text-sp-accent" : "text-sp-text-secondary hover:bg-sp-subtle hover:text-sp-text")}>
               {l}
             </Link>
@@ -129,7 +132,9 @@ function SettingsForm() {
           <Input id="ec" type="datetime-local" {...num("early_bird_cutoff")} />
         </div>
         <div className="flex flex-col gap-1.5"><Label htmlFor="ol">Open orders per person</Label><Input id="ol" type="number" min={1} max={10} {...num("open_order_limit")} /></div>
-        <Button type="submit" disabled={save.isPending}>{save.isPending ? "Saving…" : "Save settings"}</Button>
+        <div className="flex flex-col max-md:sticky max-md:bottom-[calc(3.5rem+env(safe-area-inset-bottom))] max-md:z-10 max-md:-mx-5 max-md:border-t max-md:border-sp-border max-md:bg-white max-md:px-5 max-md:py-3">
+          <Button type="submit" disabled={save.isPending}>{save.isPending ? "Saving…" : "Save settings"}</Button>
+        </div>
       </form>
       <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-sp-border pt-4 text-sm">
         <p className="text-sp-muted">
@@ -371,7 +376,23 @@ function Attendees() {
           <option value="checked_in">Checked in</option><option value="not_checked_in">Not checked in</option>
         </select>
       </div>
-      <div className="overflow-x-auto">
+      <ul className="-mx-5 divide-y divide-sp-border border-y border-sp-border md:hidden print:hidden">
+        {rows.length === 0 && <li className="px-5 py-4 text-sp-muted">No one matches.</li>}
+        {rows.slice(start, start + PAGE).map((p) => (
+          <li key={p.id} className={cn("flex flex-col gap-1 px-5 py-3", !p.active && "text-sp-muted")}>
+            <div className="flex items-baseline justify-between gap-3">
+              <p className="min-w-0 break-words font-medium">{p.name}{!p.active && " (deactivated)"}</p>
+              {p.checked_in_at && <span className="shrink-0 font-semibold tabular-nums">{tokens(p.balance)}</span>}
+            </div>
+            <p className="text-sm text-sp-muted">
+              …{p.mobile_last4} · {p.source} · {p.approved ? "Approved" : "Not approved"} · {p.checked_in_at
+                ? `In at ${new Date(p.checked_in_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : "Not checked in"}
+            </p>
+            <div className="-ml-2 flex flex-wrap items-center gap-2 [&_button]:min-h-11"><AttendeeActions p={p} act={act.mutate} /></div>
+          </li>
+        ))}
+      </ul>
+      <div className="hidden overflow-x-auto md:block print:block">
         <table className="w-full text-sm">
           <thead className="text-left text-sp-muted"><tr>
             <th className="py-2 pr-3 font-medium">Name</th><th className="px-3 py-2 font-medium">Mobile</th><th className="px-3 py-2 font-medium">Source</th>
@@ -388,24 +409,7 @@ function Attendees() {
                 <td className="px-3 py-2">{p.checked_in_at ? new Date(p.checked_in_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "No"}</td>
                 <td className="px-3 py-2 text-right tabular-nums">{p.checked_in_at ? tokens(p.balance) : ""}</td>
                 <td className="py-2 pl-3 text-right whitespace-nowrap print:hidden">
-                  <Link href={`/admin/ledger?attendee=${p.id}`} className="mr-1 inline-flex min-h-11 items-center px-2 text-sm text-sp-accent underline md:min-h-8">History</Link>
-                  {!p.approved && <Button size="sm" variant="outline" onClick={() => act.mutate({ id: p.id, action: "approve" })}>Approve</Button>}
-                  {p.approved && !p.checked_in_at && <Button size="sm" variant="ghost" onClick={() => act.mutate({ id: p.id, action: "unapprove" })}>Un-approve</Button>}
-                  {p.checked_in_at && p.active && (
-                    <AlertDialog>
-                      <AlertDialogTrigger asChild><Button size="sm" variant="ghost">Deactivate</Button></AlertDialogTrigger>
-                      <AlertDialogContent>
-                        <AlertDialogHeader>
-                          <AlertDialogTitle>Deactivate {p.name}?</AlertDialogTitle>
-                          <AlertDialogDescription>Every phone logged in as them is logged out and they can't log in again. Their {tokens(p.balance)} and history are kept.</AlertDialogDescription>
-                        </AlertDialogHeader>
-                        <AlertDialogFooter>
-                          <AlertDialogCancel>Keep active</AlertDialogCancel>
-                          <AlertDialogAction onClick={() => act.mutate({ id: p.id, action: "deactivate" })}>Deactivate</AlertDialogAction>
-                        </AlertDialogFooter>
-                      </AlertDialogContent>
-                    </AlertDialog>
-                  )}
+                  <AttendeeActions p={p} act={act.mutate} />
                 </td>
               </tr>
             ))}
@@ -414,6 +418,32 @@ function Attendees() {
       </div>
       <Pager page={p0} total={rows.length} onPage={setPage} />
     </Section>
+  );
+}
+
+/** History, then the one next step for this person. Shared by the desktop table and the phone cards. */
+function AttendeeActions({ p, act }: { p: Person; act: (v: { id: number; action: string }) => void }) {
+  return (
+    <>
+      <Link href={`/admin/ledger?attendee=${p.id}`} className="mr-1 inline-flex min-h-11 items-center px-2 text-sm text-sp-accent underline md:min-h-8">History</Link>
+      {!p.approved && <Button size="sm" variant="outline" onClick={() => act({ id: p.id, action: "approve" })}>Approve</Button>}
+      {p.approved && !p.checked_in_at && <Button size="sm" variant="ghost" onClick={() => act({ id: p.id, action: "unapprove" })}>Un-approve</Button>}
+      {p.checked_in_at && p.active && (
+        <AlertDialog>
+          <AlertDialogTrigger asChild><Button size="sm" variant="ghost">Deactivate</Button></AlertDialogTrigger>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Deactivate {p.name}?</AlertDialogTitle>
+              <AlertDialogDescription>Every phone logged in as them is logged out and they can't log in again. Their {tokens(p.balance)} and history are kept.</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Keep active</AlertDialogCancel>
+              <AlertDialogAction onClick={() => act({ id: p.id, action: "deactivate" })}>Deactivate</AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
+    </>
   );
 }
 
@@ -521,6 +551,9 @@ const TYPE_LABEL: Record<string, string> = {
   food_order: "Food order", refund: "Refund", adjustment: "Adjustment",
 };
 
+const details = (r: Row) => [r.order_number && `Order ${orderNo(r.order_number)}`, r.game_name, r.reason]
+  .filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(" · ");
+
 function Ledger() {
   const search = new URLSearchParams(useSearch());
   const attendee = Number(search.get("attendee")) || null;
@@ -563,9 +596,30 @@ function Ledger() {
             <option value="all">All types</option>
             {Object.entries(TYPE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
+          <select aria-label="Sort by" value={`${sort.by}:${sort.desc}`} className="min-h-11 rounded-md border border-sp-border bg-white px-3 text-base md:hidden"
+            onChange={(e) => { const [by, desc] = e.target.value.split(":"); setSort({ by: by as "time" | "amount", desc: desc === "true" }); }}>
+            <option value="time:true">Newest first</option><option value="time:false">Oldest first</option>
+            <option value="amount:true">Largest amount</option><option value="amount:false">Smallest amount</option>
+          </select>
           <span className="text-sm text-sp-muted">{res.data?.total ?? 0} entries</span>
         </div>
-        <div className="overflow-x-auto">
+        <ul className="divide-y divide-sp-border border-t border-sp-border md:hidden">
+          {res.data && shown.length === 0 && <li className="px-5 py-4 text-sp-muted">No entries match.</li>}
+          {shown.map((r) => (
+            <li key={r.id} className="flex flex-col gap-0.5 px-5 py-3 text-sm">
+              <div className="flex items-baseline justify-between gap-3">
+                <Link href={`/admin/ledger?attendee=${r.attendee_id}`} className="min-w-0 break-words font-medium underline">{r.name}</Link>
+                <span className={cn("shrink-0 font-semibold tabular-nums", r.amount > 0 ? "text-sp-success" : "text-sp-text")}>{r.amount > 0 ? "+" : "−"}{Math.abs(r.amount)}</span>
+              </div>
+              <p className="text-sp-muted">
+                {new Date(r.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} · {TYPE_LABEL[r.type]}
+                {(r.staff_name || r.type === "food_order") && ` · by ${r.staff_name ?? "attendee"}`}
+              </p>
+              {details(r) && <p className="text-sp-text-secondary">{details(r)}</p>}
+            </li>
+          ))}
+        </ul>
+        <div className="hidden overflow-x-auto md:block">
           <table className="w-full text-sm">
             <thead className="text-left text-sp-muted"><tr>
               {header("time", "Time")}<th className="px-3 py-2 font-medium">Person</th><th className="px-3 py-2 font-medium">Type</th>
@@ -577,7 +631,7 @@ function Ledger() {
                   <td className="px-3 py-2"><Link href={`/admin/ledger?attendee=${r.attendee_id}`} className="underline">{r.name}</Link></td>
                   <td className="px-3 py-2">{TYPE_LABEL[r.type]}</td>
                   <td className={cn("px-3 py-2 text-right font-semibold tabular-nums", r.amount > 0 ? "text-sp-success" : "text-sp-text")}>{r.amount > 0 ? "+" : "−"}{Math.abs(r.amount)}</td>
-                  <td className="px-3 py-2 text-sp-text-secondary">{[r.order_number && `Order ${orderNo(r.order_number)}`, r.game_name, r.reason].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(" · ")}</td>
+                  <td className="px-3 py-2 text-sp-text-secondary">{details(r)}</td>
                   <td className="px-3 py-2 text-sp-muted">{r.staff_name ?? (r.type === "food_order" ? "Attendee" : "")}</td>
                 </tr>
               ))}

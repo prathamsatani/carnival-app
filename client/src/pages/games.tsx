@@ -12,7 +12,7 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { cn, randomUUID } from "@/lib/utils";
+import { cn, showForm, randomUUID } from "@/lib/utils";
 
 type PlayRow = {
   id: number; game_id: number; status: "open" | "won" | "lost"; entry_cost: number; placing: number | null;
@@ -150,7 +150,7 @@ function OpenPlay({ p, g, mine, pinned }: { p: PlayRow; g: Game; mine: Mine; pin
   const byPlacing = g.prizes.length > 1;
   return (
     <div className={cn(CARD, "flex flex-col gap-3 p-4",
-      pinned && "max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-40 max-md:rounded-none max-md:border-x-0 max-md:border-b-0 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))]")}>
+      pinned && "max-md:fixed max-md:inset-x-0 max-md:bottom-[calc(3.5rem+env(safe-area-inset-bottom))] max-md:z-30 max-md:rounded-none max-md:border-x-0 max-md:border-b-0")}>
       <div className="flex items-center justify-between gap-3">
         <p className="font-medium">{short(p.name)}</p>
         <UndoButton p={p} g={g} mine={mine} />
@@ -272,13 +272,13 @@ export function AdminGames() {
     <section className={cn(CARD)}>
       <div className="border-b border-sp-border px-5 py-4"><h2 className="text-xl font-semibold">Games</h2>
         <p className="text-[13px] font-medium text-sp-muted">Awards per manager show how each booth is running. Win rate counts results each manager recorded.</p></div>
-      <div className="grid gap-6 p-5 xl:grid-cols-[1fr_380px]">
+      <div className="grid gap-6 py-5 md:px-5 xl:grid-cols-[1fr_380px]">
         <div className="flex flex-col gap-4">
           {games.data?.length === 0 && <p className="text-sp-muted">No games yet.</p>}
           {games.data?.map((g) => {
             const plays = g.byManager.reduce((n, m) => n + m.plays, 0);
             return (
-              <div key={g.id} className="rounded-[10px] border border-sp-border p-4">
+              <div key={g.id} className="border-y border-sp-border px-5 py-4 md:rounded-[10px] md:border md:p-4">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <p className="font-medium">{g.name} <span className={cn("ml-1 rounded-md px-2 py-0.5 text-xs", g.open ? "bg-sp-success-subtle text-sp-success" : "bg-sp-subtle text-sp-muted")}>{g.open ? "Open" : "Closed"}</span></p>
@@ -287,7 +287,7 @@ export function AdminGames() {
                       {g.player_cap !== null && ` · Cap ${g.player_cap} per player`} · {g.managers.map((m) => m.name).join(", ") || "No managers"}
                     </p>
                   </div>
-                  <Button variant="outline" size="sm" onClick={() => edit(g)}>Edit</Button>
+                  <Button variant="outline" size="sm" onClick={() => { edit(g); showForm("game-form"); }}>Edit</Button>
                 </div>
                 <p className="mt-2 text-sm tabular-nums">
                   {plays} plays · awarded {g.awarded}{g.budget !== null ? ` of ${g.budget} budget` : ""}
@@ -310,7 +310,7 @@ export function AdminGames() {
             );
           })}
         </div>
-        <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+        <form id="game-form" className="flex scroll-mt-4 flex-col gap-3 px-5 md:px-0" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
           <h3 className="text-lg font-semibold">{f.id ? "Edit game" : "Add a game"}</h3>
           <label className="flex flex-col gap-1.5 text-sm font-medium">Name<Input required {...field("name")} /></label>
           <div className="grid grid-cols-2 gap-3">
@@ -340,7 +340,7 @@ export function AdminGames() {
           </fieldset>
           <label className="flex min-h-11 items-center justify-between text-sm font-medium">Open now
             <Switch checked={f.open} onCheckedChange={(v) => setF({ ...f, open: v })} /></label>
-          <div className="flex gap-2">
+          <div className="flex gap-2 max-md:sticky max-md:bottom-[calc(3.5rem+env(safe-area-inset-bottom))] max-md:z-10 max-md:-mx-5 max-md:border-t max-md:border-sp-border max-md:bg-white max-md:px-5 max-md:py-3">
             {f.id > 0 && <Button type="button" variant="outline" onClick={() => setF(EMPTY)}>Cancel</Button>}
             <Button type="submit" className="flex-1" disabled={save.isPending || prizes.some((n) => !Number.isInteger(n) || n < 0) || prizes.length === 0}>
               {save.isPending ? "Saving…" : f.id ? "Save game" : "Add game"}
